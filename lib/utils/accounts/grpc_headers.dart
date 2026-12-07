@@ -1,0 +1,125 @@
+import 'dart:convert';
+
+import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/grpc/bilibili/metadata.pb.dart';
+import 'package:PiliPlus/grpc/bilibili/metadata/device.pb.dart';
+import 'package:PiliPlus/grpc/bilibili/metadata/fawkes.pb.dart';
+import 'package:PiliPlus/grpc/bilibili/metadata/locale.pb.dart';
+import 'package:PiliPlus/grpc/bilibili/metadata/network.pb.dart' as network;
+import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/utils.dart';
+
+abstract final class GrpcHeaders {
+  static const _build = 2001100;
+  static const _versionName = '2.0.1';
+  static const _biliChannel = 'master';
+  static const _mobiApp = 'android_hd';
+  static const _device = 'android';
+
+  static String get _traceId => Constants.traceId;
+  static String get _sessionId => Utils.generateRandomString(8);
+
+  static final Map<String, String> _base = {
+    'grpc-encoding': 'gzip',
+    'gzip-accept-encoding': 'gzip,identity',
+    'user-agent': Constants.userAgent,
+    'x-bili-gaia-vtoken': '',
+    'x-bili-aurora-zone': '',
+    'x-bili-trace-id': _traceId,
+    'bili-http-engine': 'cronet',
+    // 'te': 'trailers', // dio not supported
+    'x-bili-network-bin': base64Encode(
+      network.Network(type: network.NetworkType.WIFI).writeToBuffer(),
+    ),
+    'x-bili-locale-bin': base64Encode(
+      Locale(
+        cLocale: LocaleIds(language: 'zh', region: 'CN', script: 'Hans'),
+        sLocale: LocaleIds(language: 'zh', region: 'CN', script: 'Hans'),
+        timezone: 'Asia/Shanghai',
+      ).writeToBuffer(),
+    ),
+    'x-bili-exps-bin': '',
+  };
+
+  static String get fawkes => base64Encode(
+    FawkesReq(
+      appkey: _mobiApp,
+      env: 'prod',
+      sessionId: _sessionId,
+    ).writeToBuffer(),
+  );
+
+  static Map<String, String> forPlayerTrial(Account account) => {
+    ...newHeaders(account),
+    'user-agent':
+        'Dalvik/2.1.0 (Linux; U; Android 15) 3.19.2 '
+        'os/android mobi_app/android_i build/7750600 channel/master',
+    'x-bili-fawkes-req-bin': base64Encode(
+      FawkesReq(
+        appkey: 'android_i',
+        env: 'prod',
+        sessionId: _sessionId,
+      ).writeToBuffer(),
+    ),
+    'x-bili-device-bin': base64Encode(
+      Device(
+        appId: 14,
+        build: 7750600,
+        buvid: account.buvid,
+        mobiApp: 'android_i',
+        platform: 'android',
+        channel: 'master',
+        brand: _device,
+        model: _device,
+        osver: '15',
+        versionName: '3.19.2',
+      ).writeToBuffer(),
+    ),
+    'x-bili-metadata-bin': base64Encode(
+      Metadata(
+        accessKey: account.accessKey,
+        mobiApp: 'android_i',
+        device: 'android',
+        build: 7750600,
+        channel: 'master',
+        buvid: account.buvid,
+        platform: 'android',
+      ).writeToBuffer(),
+    ),
+  };
+
+  static Map<String, String> newHeaders(Account account) {
+    return {
+      ..._base,
+      if (account.accessKey != null)
+        'authorization': 'identify_v1 ${account.accessKey}',
+      'buvid': account.buvid,
+      'x-bili-fawkes-req-bin': fawkes,
+      'x-bili-device-bin': base64Encode(
+        Device(
+          appId: 5,
+          build: _build,
+          buvid: account.buvid,
+          mobiApp: _mobiApp,
+          platform: _device,
+          channel: _biliChannel,
+          brand: _device,
+          model: _device,
+          osver: '15',
+          versionName: _versionName,
+        ).writeToBuffer(),
+      ),
+      'x-bili-metadata-bin': base64Encode(
+        Metadata(
+          accessKey: account.accessKey,
+          mobiApp: _mobiApp,
+          device: _device,
+          build: _build,
+          channel: _biliChannel,
+          buvid: account.buvid,
+          platform: _device,
+        ).writeToBuffer(),
+      ),
+    };
+  }
+}
