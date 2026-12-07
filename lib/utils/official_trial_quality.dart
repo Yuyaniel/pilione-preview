@@ -1,5 +1,20 @@
 /// Keeps trial selection tied to the video's advertised tiers and normal streams.
 abstract final class OfficialTrialQuality {
+  static int? trialTarget({
+    required int requested,
+    required Iterable<int> available,
+  }) {
+    int? target;
+    for (final quality in available) {
+      if (quality > 80 &&
+          quality <= requested &&
+          (target == null || quality > target)) {
+        target = quality;
+      }
+    }
+    return target;
+  }
+
   static int screenPreference({
     required bool fullScreen,
     required int fullScreenQuality,

@@ -82,6 +82,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/play_url_cache.dart';
 import 'package:PiliPlus/utils/playback_resume.dart';
+import 'package:PiliPlus/utils/playback_prefetch.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -110,6 +111,11 @@ typedef _PlayInfoLoad = ({
   int cid,
   Account account,
   Future<LoadingState<PlayInfoData>> result,
+});
+typedef _OfficialTrialPrefetch = ({
+  int quality,
+  bool Function() isCurrent,
+  PlaybackPrefetch<OfficialTrialResult> request,
 });
 
 class VideoDetailController extends GetxController
@@ -1042,12 +1048,13 @@ class VideoDetailController extends GetxController
     await playerInit(autoplay: autoplay);
   }
 
+  bool get _shouldInitPlayer =>
+      _autoPlay.value ||
+      (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
+          (isFileSource ? true : videoPlayerKey.currentState?.mounted == true);
+
   Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) {
-    if (_autoPlay.value ||
-        (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
-            (isFileSource
-                ? true
-                : videoPlayerKey.currentState?.mounted == true)) {
+    if (_shouldInitPlayer) {
       return playerInit(
         autoFullScreenFlag: autoFullScreenFlag && _autoPlay.value,
       );
@@ -1170,6 +1177,8 @@ class VideoDetailController extends GetxController
   Future<void> playerInit({
     bool? autoplay,
     bool autoFullScreenFlag = false,
+    bool verifyPlayback = false,
+    bool Function()? isCancelled,
   }) async {
     // 如果播放器单例已被外部销毁（例如在二级页面关闭了小窗），重新获取一个新实例
     if (plPlayerController.videoPlayerController == null) {
@@ -1212,7 +1221,10 @@ class VideoDetailController extends GetxController
       volume: volume,
       autoFullScreenFlag: autoFullScreenFlag,
       rotate: _rotate,
+      verifyPlayback: verifyPlayback,
+      isCancelled: isCancelled,
     );
+    if (isCancelled?.call() ?? false) return;
 
     // 检查 controller 是否已关闭，如果已关闭则跳过后续的资源加载操作
     // （播放信息、弹幕趋势、SponsorBlock 等），避免已销毁的 controller
@@ -1311,6 +1323,7 @@ class VideoDetailController extends GetxController
   bool _officialTrialPresetPending = false;
   bool _applyingOfficialTrialPreset = false;
   int _officialTrialPresetRevision = 0;
+  _OfficialTrialPrefetch? _officialTrialPrefetch;
 
   /// Keep the normal tier catalogue after a trial response replaces [data].
   PlayUrlModel get qualityMenuData => _officialQualityData ?? data;
@@ -1343,6 +1356,7 @@ class VideoDetailController extends GetxController
     if (persist) {
       _officialTrialPresetRevision++;
       _officialTrialPresetPending = false;
+      _officialTrialPrefetch = null;
     }
     if (isClosed ||
         isQuerying ||
@@ -1443,23 +1457,9 @@ class VideoDetailController extends GetxController
           _officialTrialPresetPending = true;
           continue;
         }
-        final fsQuality = !PlatformUtils.isMobile || isWiFi
-            ? Pref.defaultVideoQa
-            : Pref.defaultVideoQaCellular;
-        final halfQuality = Pref.defaultVideoQaHalfScreen;
-        final preference = OfficialTrialQuality.screenPreference(
-          fullScreen: fullScreen || !PlatformUtils.isMobile,
-          fullScreenQuality: fsQuality,
-          halfScreenQuality: halfQuality,
-        );
-        final menu = qualityMenuData;
-        final target = OfficialTrialQuality.preferred(
-          preference: preference,
-          enabled: true,
-          advertised:
-              menu.supportFormats?.map((item) => item.quality).nonNulls ??
-              const [],
-          available: menu.dash?.video?.map((item) => item.id) ?? const [],
+        final target = _preferredOfficialQuality(
+          isWiFi: isWiFi,
+          fullScreen: fullScreen,
         );
         if (target != null) await selectVideoQuality(target, persist: false);
       }
@@ -1467,6 +1467,177 @@ class VideoDetailController extends GetxController
       _applyingOfficialTrialPreset = false;
       if (_officialTrialPresetPending) unawaited(_applyOfficialTrialPreset());
     }
+  }
+
+  int? _preferredOfficialQuality({
+    required bool isWiFi,
+    required bool fullScreen,
+  }) {
+    final menu = qualityMenuData;
+    return OfficialTrialQuality.preferred(
+      preference: OfficialTrialQuality.screenPreference(
+        fullScreen: fullScreen || !PlatformUtils.isMobile,
+        fullScreenQuality: !PlatformUtils.isMobile || isWiFi
+            ? Pref.defaultVideoQa
+            : Pref.defaultVideoQaCellular,
+        halfScreenQuality: Pref.defaultVideoQaHalfScreen,
+      ),
+      enabled: canTryOfficialQuality,
+      advertised:
+          menu.supportFormats?.map((item) => item.quality).nonNulls ?? const [],
+      available: menu.dash?.video?.map((item) => item.id) ?? const [],
+    );
+  }
+
+  void _prefetchOfficialTrial(int? quality) {
+    final account = Accounts.video;
+    if (!canTryOfficialQuality ||
+        !_shouldInitPlayer ||
+        quality == null ||
+        !isOfficialTrialQuality(quality) ||
+        !account.isLogin ||
+        account.accessKey?.isNotEmpty != true ||
+        currLang.value?.isNotEmpty == true) {
+      return;
+    }
+    final generation = _qualityGen;
+    final currentCid = cid.value;
+    final currentBvid = bvid;
+    _officialTrialPrefetch = (
+      quality: quality,
+      isCurrent: () =>
+          !isClosed &&
+          generation == _qualityGen &&
+          cid.value == currentCid &&
+          bvid == currentBvid &&
+          canTryOfficialQuality &&
+          currLang.value?.isNotEmpty != true &&
+          identical(account, Accounts.video),
+      request: PlaybackPrefetch(
+        () => OfficialTrialPlayback.request(
+          account: account,
+          aid: aid,
+          cid: currentCid,
+          quality: quality,
+          voiceBalance: plPlayerController.enableAudioNormalization,
+        ),
+      ),
+    );
+  }
+
+  /// Consume a ready trial without opening the ordinary source first. No wait
+  /// for the trial request is added to the normal first-frame path.
+  Future<bool> _initPrefetchedOfficialTrial({
+    required bool? isWiFi,
+    required bool autoFullScreenFlag,
+  }) async {
+    final prefetch = _officialTrialPrefetch;
+    final result = prefetch?.request.ready;
+    if (prefetch == null ||
+        result == null ||
+        isWiFi == null ||
+        !prefetch.isCurrent() ||
+        !_shouldInitPlayer) {
+      return false;
+    }
+    final quality = _preferredOfficialQuality(
+      isWiFi: isWiFi,
+      fullScreen:
+          plPlayerController.isFullScreen.value ||
+          (autoFullScreenFlag &&
+              _autoPlay.value &&
+              plPlayerController.autoEnterFullScreen),
+    );
+    if (prefetch.quality != quality) return false;
+    final target = OfficialTrialQuality.trialTarget(
+      requested: prefetch.quality,
+      available: result.playUrl.dash?.video?.map((v) => v.id) ?? const [],
+    );
+    if (target == null) return false;
+    final ctrl = plPlayerController;
+    final previous = data;
+    final oldVideo = firstVideo;
+    final oldQa = currentVideoQa.value;
+    final oldAudioQa = currentAudioQa;
+    final oldVideoUrl = videoUrl;
+    final oldAudioUrl = audioUrl;
+    final oldCodec = currentDecodeFormats;
+    final oldCacheQa = ctrl.cacheVideoQa;
+    final oldVolume = volume;
+    final start = defaultST;
+    final revision = _officialTrialPresetRevision;
+    _officialTrialPrefetch = null;
+    _officialTrialPresetPending = false;
+    _officialTrialBusy = true;
+    final response = result.playUrl
+      ..lastPlayTime = previous.lastPlayTime
+      ..lastPlayCid = previous.lastPlayCid
+      ..clipInfoList = previous.clipInfoList;
+    try {
+      data = response;
+      _officialTrial = result;
+      _officialTrialData = response;
+      _officialTrialCid = cid.value;
+      ctrl.cacheVideoQa = target;
+      currentVideoQa.value = VideoQuality.fromCode(target);
+      firstVideo = findVideoByQa(target, setCodecs: true);
+      _setVideoHeight();
+      videoUrl = firstVideo.playUrls.first;
+      final audios = response.dash?.audio;
+      final audio = audios == null || audios.isEmpty
+          ? null
+          : VideoUtils.findTargetAudio(audios, ctrl.cacheAudioQa);
+      currentAudioQa = audio == null ? null : AudioQuality.fromCode(audio.id);
+      audioUrl = audio?.playUrls.firstOrNull;
+      volume = response.volume ?? oldVolume;
+      await playerInit(
+        autoFullScreenFlag: autoFullScreenFlag && _autoPlay.value,
+        verifyPlayback: true,
+        isCancelled: () => !prefetch.isCurrent(),
+      );
+    } catch (_) {
+      if (!prefetch.isCurrent()) return true;
+      data = previous;
+      _officialTrial = null;
+      _officialTrialData = null;
+      _officialTrialCid = null;
+      currentVideoQa.value = oldQa;
+      currentAudioQa = oldAudioQa;
+      firstVideo = oldVideo;
+      videoUrl = oldVideoUrl;
+      audioUrl = oldAudioUrl;
+      currentDecodeFormats = oldCodec;
+      ctrl.cacheVideoQa = oldCacheQa;
+      volume = oldVolume;
+      defaultST = start;
+      _setVideoHeight();
+      try {
+        await playerInit(
+          autoplay: ctrl.playbackRequested,
+          autoFullScreenFlag: autoFullScreenFlag && ctrl.playbackRequested,
+          verifyPlayback: true,
+          isCancelled: () => !prefetch.isCurrent(),
+        );
+      } catch (_) {
+        if (prefetch.isCurrent()) {
+          SmartDialog.showToast('试用及原画质均加载失败，请检查网络后重试');
+        }
+      }
+    } finally {
+      _officialTrialBusy = false;
+      // Automatic fullscreen entry must not spend another trial after a lower
+      // returned tier or media fallback. A different screen preset still applies.
+      if (prefetch.isCurrent() &&
+          (revision == _officialTrialPresetRevision ||
+              _preferredOfficialQuality(
+                    isWiFi: isWiFi,
+                    fullScreen: ctrl.isFullScreen.value,
+                  ) ==
+                  prefetch.quality)) {
+        _officialTrialPresetPending = false;
+      }
+    }
+    return true;
   }
 
   Future<void> tryOfficialQuality({
@@ -1516,22 +1687,29 @@ class VideoDetailController extends GetxController
       );
     }
     try {
-      final result = await OfficialTrialPlayback.request(
-        account: account,
-        aid: aid,
-        cid: currentCid,
-        quality: quality,
-        voiceBalance: plPlayerController.enableAudioNormalization,
-      );
+      final prefetch = _officialTrialPrefetch;
+      _officialTrialPrefetch = null;
+      final result =
+          await (prefetch != null &&
+                  prefetch.quality == quality &&
+                  prefetch.isCurrent()
+              ? prefetch.request.resolve()
+              : OfficialTrialPlayback.request(
+                  account: account,
+                  aid: aid,
+                  cid: currentCid,
+                  quality: quality,
+                  voiceBalance: plPlayerController.enableAudioNormalization,
+                ));
       if (!isCurrent() || !identical(previous, data)) return;
       final response = result.playUrl;
-      final available = response.dash!.video!.map((v) => v.id).toSet();
-      final candidates = available.where((q) => q > 80 && q <= quality).toList()
-        ..sort();
-      if (candidates.isEmpty) {
+      final target = OfficialTrialQuality.trialTarget(
+        requested: quality,
+        available: response.dash?.video?.map((v) => v.id) ?? const [],
+      );
+      if (target == null) {
         throw const FormatException('官方未下发目标高画质');
       }
-      final target = candidates.last;
       final ctrl = plPlayerController;
       if (ctrl.videoPlayerController == null) {
         throw const FormatException('请先开始播放，再试用高画质');
@@ -1630,6 +1808,7 @@ class VideoDetailController extends GetxController
     _officialTrialData = null;
     _officialTrialCid = null;
     _officialTrialPresetPending = false;
+    _officialTrialPrefetch = null;
   }
 
   Future<LoadingState<PlayUrlModel>> _getVideoUrl(int quality) {
@@ -2364,7 +2543,7 @@ class VideoDetailController extends GetxController
     if (PlatformUtils.isMobile ||
         Platform.isLinux ||
         plPlayerController.cacheVideoQa == null) {
-      final isWiFi = netIsWiFi ?? await ConnectivityUtils.isWiFi;
+      final isWiFi = netIsWiFi ??= await ConnectivityUtils.isWiFi;
       if (plPlayerController.cacheVideoQa == null) {
         final fsQa = isWiFi ? Pref.defaultVideoQa : Pref.defaultVideoQaCellular;
         final halfScreenQa = Pref.defaultVideoQaHalfScreen;
@@ -2407,6 +2586,29 @@ class VideoDetailController extends GetxController
       currLang.value = data.curLanguage;
 
       volume = data.volume;
+      final startFullScreen =
+          plPlayerController.isFullScreen.value ||
+          (autoFullScreenFlag &&
+              _autoPlay.value &&
+              plPlayerController.autoEnterFullScreen);
+      if (reinitializePlayer) {
+        _officialTrialPresetRevision++;
+        _officialTrialPresetPending = canTryOfficialQuality;
+        if (canTryOfficialQuality && data.dash != null) {
+          // Reuse the startup network check and overlap with fresh history.
+          final isWiFi = netIsWiFi ??= await ConnectivityUtils.isWiFi;
+          if (!_isCurrentPlayInfoLoad(playInfoLoad) ||
+              generation != _qualityGen) {
+            return;
+          }
+          _prefetchOfficialTrial(
+            _preferredOfficialQuality(
+              isWiFi: isWiFi,
+              fullScreen: startFullScreen,
+            ),
+          );
+        }
+      }
 
       if (!fromReset) {
         final progress = args.remove('progress');
@@ -2540,9 +2742,11 @@ class VideoDetailController extends GetxController
         audioUrl = '';
       }
       if (reinitializePlayer) {
-        _officialTrialPresetRevision++;
-        _officialTrialPresetPending = canTryOfficialQuality;
-        await initPlayerIfNeeded(autoFullScreenFlag);
+        final trialStarted = await _initPrefetchedOfficialTrial(
+          isWiFi: netIsWiFi,
+          autoFullScreenFlag: autoFullScreenFlag,
+        );
+        if (!trialStarted) await initPlayerIfNeeded(autoFullScreenFlag);
         // 首帧稳定后再在后台升画质，不阻塞起播
         _scheduleBackgroundHighQuality();
       } else {

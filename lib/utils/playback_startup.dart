@@ -11,6 +11,29 @@ class PlaybackStartupException implements Exception {
 }
 
 abstract final class PlaybackStartup {
+  /// Retry only media startup failures, retaining source options and the caller
+  /// supplied position/play intent. Cancellation never opens another source.
+  static Future<T?> openWithBackups<T extends Object>({
+    required T initial,
+    required Future<void> Function(T source) open,
+    required T? Function(T source) nextBackup,
+    required bool Function() isCancelled,
+  }) async {
+    var candidate = initial;
+    while (!isCancelled()) {
+      try {
+        await open(candidate);
+        return isCancelled() ? null : candidate;
+      } on PlaybackStartupException {
+        if (isCancelled()) return null;
+        final backup = nextBackup(candidate);
+        if (backup == null) rethrow;
+        candidate = backup;
+      }
+    }
+    return null;
+  }
+
   static bool isSourceError(String error) {
     final text = error.toLowerCase();
     return text.contains('failed to open') ||

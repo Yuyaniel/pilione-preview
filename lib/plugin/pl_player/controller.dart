@@ -1343,8 +1343,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
     bool autoFullScreenFlag = false,
     int? rotate,
+    bool verifyPlayback = false,
+    bool Function()? isCancelled,
   }) async {
-    _sourceGeneration++;
+    final generation = ++_sourceGeneration;
+    bool cancelled() =>
+        generation != _sourceGeneration ||
+        _playerCount == 0 ||
+        (isCancelled?.call() ?? false);
     _playbackRecovery.stop();
     _playbackRequested = autoplay;
     try {
@@ -1352,6 +1358,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       // 换视频/换P：结束长按及倍速锁定，恢复长按前速度。
       // 必须先于临时配置重置执行，否则 lastPlaybackSpeed 会被先行覆盖
       await releaseSpeedLock();
+      if (verifyPlayback && cancelled()) return;
       final nextVideoContextKey = PipOverlayService.buildVideoContextKey(
         videoType: videoType ?? VideoType.ugc,
         bvid: bvid,
@@ -1402,6 +1409,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           _videoPlayerController!.state.playing) {
         await pause(notify: false);
       }
+      if (verifyPlayback && cancelled()) return;
+      // The internal pause above belongs to the previous video. Subsequent
+      // user pauses during a verified initial open must still take precedence.
+      if (verifyPlayback) _playbackRequested = autoplay;
 
       if (_playerCount == 0) {
         if (kDebugMode) {
@@ -1412,7 +1423,28 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         return;
       }
       // 配置Player 音轨、字幕等等
-      await _createVideoController(dataSource, seekTo, volume, rotate);
+      if (verifyPlayback) {
+        await PlaybackStartup.openWithBackups<DataSource>(
+          initial: dataSource,
+          open: (source) async {
+            this.dataSource = source;
+            await _createVideoController(
+              source,
+              seekTo,
+              volume,
+              rotate,
+              verifyPlayback: true,
+              isCancelled: cancelled,
+            );
+          },
+          nextBackup: (source) =>
+              source is NetworkSource ? source.nextBackup : null,
+          isCancelled: cancelled,
+        );
+        if (cancelled()) return;
+      } else {
+        await _createVideoController(dataSource, seekTo, volume, rotate);
+      }
 
       if (_playerCount == 0) {
         if (kDebugMode) {
@@ -1439,16 +1471,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         triggerFullScreen(status: true);
       }
 
-      await _initializePlayer();
+      await _initializePlayer(respectPlaybackRequest: verifyPlayback);
+      if (verifyPlayback && cancelled()) return;
       onInit?.call();
     } catch (err, stackTrace) {
+      if (verifyPlayback && cancelled()) return;
       dataStatus.value = DataStatus.error;
       if (kDebugMode) {
         debugPrint(stackTrace.toString());
         debugPrint('plPlayer err:  $err');
       }
+      if (verifyPlayback) rethrow;
     } finally {
-      _processing = false;
+      if (generation == _sourceGeneration) _processing = false;
     }
   }
 
@@ -1591,7 +1626,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
     int? rotate, {
     bool Function()? isCancelled,
+    bool verifyPlayback = false,
   }) async {
+    if (isCancelled?.call() ?? false) return;
     currentVolume.value = volume;
     isBuffering.value = false;
     _heartDuration = 0;
@@ -1645,14 +1682,41 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     assert(!isLive || seekTo == null);
-    _pendingPosition.begin(seekTo);
-    await player.open(
-      Media(video, start: seekTo, extras: extras.isEmpty ? null : extras),
-      play: false,
-    );
-    if (isCancelled?.call() ?? false) return;
-    applyVideoPictureParameters(player);
-    applyAudioNormalization(player);
+    bool active = true;
+    bool cancelled() => !active || (isCancelled?.call() ?? false);
+    Future<void> open() async {
+      if (cancelled()) return;
+      _pendingPosition.begin(seekTo);
+      await player!.open(
+        Media(video, start: seekTo, extras: extras.isEmpty ? null : extras),
+        play: false,
+      );
+      if (cancelled()) return;
+      applyVideoPictureParameters(player);
+      applyAudioNormalization(player);
+    }
+
+    try {
+      if (verifyPlayback) {
+        await PlaybackStartup.wait(
+          open: open,
+          videoReady: player.stream.videoParams.map(
+            (params) => (params.w ?? 0) > 0 && (params.h ?? 0) > 0,
+          ),
+          audioReady: player.stream.audioParams.map(
+            (params) => (params.sampleRate ?? 0) > 0,
+          ),
+          errors: player.stream.error,
+          needsVideo: !onlyPlayAudio.value || dataSource.audioSource == null,
+          needsAudio: dataSource.audioSource?.isNotEmpty == true,
+          isCancelled: cancelled,
+        );
+      } else {
+        await open();
+      }
+    } finally {
+      active = false;
+    }
   }
 
   /// 换流后把进度对齐到 [seekTo]。
@@ -1743,11 +1807,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (verifyPlayback) {
       dataStatus.value = .loading;
     }
-    var candidate = dataSource;
     try {
-      while (!cancelled()) {
-        try {
-          final seamless = await _swapSource(
+      var seamless = false;
+      final opened = await PlaybackStartup.openWithBackups<DataSource>(
+        initial: dataSource,
+        open: (candidate) async {
+          seamless = await _swapSource(
             candidate,
             seekTo: seekTo,
             play: play,
@@ -1755,18 +1820,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             waitForReady: verifyPlayback,
             isCancelled: cancelled,
           );
-          if (!cancelled()) dataStatus.value = .loaded;
-          return seamless;
-        } on PlaybackStartupException {
-          if (cancelled()) return false;
-          final backup = candidate is NetworkSource
-              ? candidate.nextBackup
-              : null;
-          if (!verifyPlayback || backup == null) rethrow;
-          candidate = backup;
-        }
-      }
-      return false;
+        },
+        nextBackup: (source) => verifyPlayback && source is NetworkSource
+            ? source.nextBackup
+            : null,
+        isCancelled: cancelled,
+      );
+      if (opened != null) dataStatus.value = .loaded;
+      return opened != null && seamless;
     } catch (_) {
       if (!cancelled() && verifyPlayback) {
         dataStatus.value = .error;
@@ -1985,7 +2046,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   // 开始播放
-  Future<void> _initializePlayer() async {
+  Future<void> _initializePlayer({bool respectPlaybackRequest = false}) async {
     if (_instance == null) return;
     // 设置倍速
     if (_videoPlayerController != null) {
@@ -1997,7 +2058,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _initVideoFit();
 
     // 自动播放
-    if (_autoPlay) {
+    if (respectPlaybackRequest ? _playbackRequested : _autoPlay) {
       playIfExists();
     }
   }
