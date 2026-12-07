@@ -27,18 +27,17 @@ class FullscreenAuthorChip extends StatelessWidget {
       child: Stack(
         alignment: Alignment.centerLeft,
         children: [
-          if (!followed)
-            Positioned(
-              left: 0,
-              right: 0,
-              height: 24,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  borderRadius: const BorderRadius.all(Radius.circular(12)),
-                ),
+          Positioned(
+            left: 0,
+            right: 0,
+            height: 24,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: const BorderRadius.all(Radius.circular(12)),
               ),
             ),
+          ),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -73,6 +72,7 @@ class FullscreenAuthorChip extends StatelessWidget {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 10),
                         ],
                       ],
                     ),
