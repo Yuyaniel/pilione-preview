@@ -3078,9 +3078,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       _autoAudioState = AutoAudioOnlyState.autoAudioOnly;
       await onNeedsPlayerInit?.call();
     } else {
-      // 点播：vid=no
+      // 点播：通过 media_kit 的轨道 API 关闭当前视频输出。
       try {
-        _videoPlayerController?.setProperty('file-local-options/vid', 'no');
+        await _videoPlayerController?.setVideoTrack(VideoTrack.no());
       } catch (_) {
         onlyPlayAudio.value = false;
         _autoAudioState = AutoAudioOnlyState.idle;
@@ -3119,7 +3119,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       // 第一层：在当前 EDL Media 上重新选择视频轨，不重开 Media。
       try {
-        player.setProperty('file-local-options/vid', 'auto');
+        await player.setVideoTrack(VideoTrack.auto());
       } catch (_) {
         await _fullRestore();
         return;

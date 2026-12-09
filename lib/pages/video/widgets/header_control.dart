@@ -1,4 +1,4 @@
-import 'dart:async' show StreamSubscription, Timer;
+import 'dart:async' show StreamSubscription, Timer, unawaited;
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io' show Platform, File;
 import 'dart:typed_data' show Uint8List;
@@ -79,7 +79,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart' hide showBottomSheet;
-import 'package:media_kit/media_kit.dart' show NativePlayer;
+import 'package:media_kit/media_kit.dart' show NativePlayer, VideoTrack;
 
 class _BatteryInfo {
   const _BatteryInfo({required this.level, required this.state});
@@ -1053,11 +1053,14 @@ class HeaderControlState extends State<HeaderControl>
                                 plPlayerController.videoPlayerController!;
                             if (onlyPlayAudio &&
                                 player.state.tracks.video.length <= 2) {
-                              videoDetailCtr.playerInit();
+                              unawaited(videoDetailCtr.playerInit());
                             } else {
-                              player.setProperty(
-                                'file-local-options/vid',
-                                onlyPlayAudio ? 'auto' : 'no',
+                              unawaited(
+                                player.setVideoTrack(
+                                  onlyPlayAudio
+                                      ? VideoTrack.auto()
+                                      : VideoTrack.no(),
+                                ),
                               );
                             }
                           },
