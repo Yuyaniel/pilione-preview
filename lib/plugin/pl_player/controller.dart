@@ -915,6 +915,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  // 测试用：注入 Player 并只启动监听，不触发单例初始化
+  PlPlayerController.forTesting(Player player)
+      : _videoPlayerController = player {
+    _playerCount = 1;
+    enableHeart = false;
+    _startListeners(player);
+  }
+
   // 添加一个私有构造函数
   PlPlayerController._() {
     if (PlatformUtils.isMobile && !DeviceUtils.isChromeOS) {
@@ -2237,7 +2245,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 跳转至指定位置
-  Future<void> seekTo(Duration position) async {
+  ///
+  /// [userInitiated] 仅为对齐上游调用签名：本 fork 的 seek 不分来源，
+  /// 统一按用户跳转处理（都会作废挂起的卡顿恢复并刷新期望位置）。
+  Future<void> seekTo(Duration position, {bool userInitiated = true}) async {
     if (_playerCount == 0) return;
 
     _playbackRecovery.stop();
@@ -2310,7 +2321,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 播放视频
-  Future<void> play({bool repeat = false, bool hideControls = true}) async {
+  Future<void> play({
+    bool repeat = false,
+    bool hideControls = true,
+    bool userInitiated = false,
+  }) async {
     if (_playerCount == 0) return;
     // 播放时自动隐藏控制条
     final showControlsOnNextPlay = _consumeShowControlsOnNextPlay();
@@ -3455,6 +3470,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   LoadingState<VideoShotData>? videoShot;
   late final RxBool showPreview = false.obs;
   late final showSeekPreview = Pref.showSeekPreview;
+
+  /// 上游 seek 结束/暂停等入口统一调用；预览关闭时不做任何事。
+  void hidePreviewIfNeeded() {
+    if (showSeekPreview) {
+      showPreview.value = false;
+    }
+  }
+
   late final previewIndex = RxnInt();
   final RxBool showDesktopProgressFeedback = false.obs;
   final Rx<double?> desktopProgressHoverValue = Rx<double?>(null);

@@ -48,7 +48,6 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:nativeapi/nativeapi.dart' as nativeapi show Size, Rectangle;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
@@ -358,19 +357,25 @@ Future<void> _bootstrap() async {
       final showTitleBar = Pref.showWindowTitleBar;
       // macOS 隐藏标题栏时改用 contentUnderTitleBar，保持窗口可拖动
       final useContentUnderTitleBar = Platform.isMacOS && !showTitleBar;
-      final (nativeapi.Size minSize, nativeapi.Rectangle bounds) =
-          calcWindowBounds();
+      final (:bounds, :shouldMaximize) = calcWindowBounds();
       window
         ..titleBarStyle = useContentUnderTitleBar || showTitleBar
             ? .normal
             : .hidden
         ..isWindowControlButtonsVisible = true
         ..bounds = bounds
-        ..minimumSize = minSize
+        ..minimumSize = DeviceUtils.desktopMinSize
         ..isVisibleInTaskbar = true
         ..title = Constants.appName;
       if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
-      if (Pref.isWindowMaximized) window.maximize();
+      // phosh 等 Wayland 手机/平板的面板是 layer-shell，窗口以全屏状态恢复时
+      // 会压在状态栏下面（GDK 不感知 exclusive zone）。
+      if (Platform.isLinux && window.isFullScreen) window.isFullScreen = false;
+      // Windows / macOS 有正常的 workArea，且已有 WindowController 的源头
+      // 守卫，这里只给 Linux 上的 phosh 兜底。
+      if (Pref.isWindowMaximized || (Platform.isLinux && shouldMaximize)) {
+        window.maximize();
+      }
       void show([_]) => window
         ..focus()
         ..show();

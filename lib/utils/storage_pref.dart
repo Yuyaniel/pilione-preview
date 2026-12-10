@@ -81,6 +81,17 @@ abstract final class Pref {
     ),
   );
 
+  static double? get videoPaneRatio {
+    final value = _setting.get(SettingBoxKey.videoPaneRatio);
+    return value is num && value.isFinite && value > 0 && value < 1
+        ? value.toDouble()
+        : null;
+  }
+
+  static Future<void> saveVideoPaneRatio(double? ratio) => ratio == null
+      ? _setting.delete(SettingBoxKey.videoPaneRatio)
+      : _setting.put(SettingBoxKey.videoPaneRatio, ratio);
+
   static Set<int> get blackMids {
     final data = _localCache.get(
       LocalCacheKey.blackMids,
@@ -524,6 +535,9 @@ abstract final class Pref {
   static String get banWordForReply =>
       _setting.get(SettingBoxKey.banWordForReply, defaultValue: '');
 
+  static String get banWordForReplyUpName =>
+      _setting.get(SettingBoxKey.banWordForReplyUpName, defaultValue: '');
+
   static String get banWordForZone =>
       _setting.get(SettingBoxKey.banWordForZone, defaultValue: '');
 
@@ -568,6 +582,14 @@ abstract final class Pref {
 
   static bool get removeBlockedRcmd =>
       _setting.get(SettingBoxKey.removeBlockedRcmd, defaultValue: false);
+
+  static int get rcmdLoadLimit {
+    final value = _setting.get(SettingBoxKey.rcmdLoadLimit);
+    return value is int && value > 0 ? value : 0;
+  }
+
+  static Future<void> setRcmdLoadLimit(int value) =>
+      _setting.put(SettingBoxKey.rcmdLoadLimit, value > 0 ? value : 0);
 
   static String get systemProxyHost =>
       _setting.get(SettingBoxKey.systemProxyHost, defaultValue: '');
@@ -1188,10 +1210,10 @@ abstract final class Pref {
   static String get banWordForDyn =>
       _setting.get(SettingBoxKey.banWordForDyn, defaultValue: '');
 
-  /// 解析关键词存储串，返回列表项。
+  /// 解析关键词存储串，返回可追加的独立列表。
   /// 支持旧格式（`|` 分隔）与新格式（`\n` 分隔）。
   static List<String> parseBanWordItems(String stored) {
-    if (stored.isEmpty) return const [];
+    if (stored.isEmpty) return [];
     // 不含换行但含 `|`：可能是旧格式的多关键词，也可能是用户手写的一条正则
     if (!stored.contains('\n') && stored.contains('|')) {
       final parts = stored
@@ -1528,6 +1550,12 @@ abstract final class Pref {
   static int get danmakuWeight =>
       _setting.get(SettingBoxKey.danmakuWeight, defaultValue: 0);
 
+  static bool get danmakuFilterEnabled =>
+      _setting.get(SettingBoxKey.danmakuFilterEnabled, defaultValue: true);
+
+  static Future<void> saveDanmakuFilterEnabled(bool value) =>
+      _setting.put(SettingBoxKey.danmakuFilterEnabled, value);
+
   static double get danmakuShowArea =>
       _setting.get(SettingBoxKey.danmakuShowArea, defaultValue: 0.5);
 
@@ -1629,6 +1657,9 @@ abstract final class Pref {
 
   static bool get enableAutoLongPressSpeed =>
       _setting.get(SettingBoxKey.enableAutoLongPressSpeed, defaultValue: false);
+
+  static bool get enableLongPressSpeedLock =>
+      _setting.get(SettingBoxKey.enableLongPressSpeedLock, defaultValue: true);
 
   static double get playSpeedDefault =>
       _video.get(VideoBoxKey.playSpeedDefault, defaultValue: 1.0);
@@ -2032,4 +2063,7 @@ abstract final class Pref {
 
   static bool get cachePlayInfo =>
       _setting.get(SettingBoxKey.cachePlayInfo, defaultValue: true);
+
+  static bool get autoWearMedal =>
+      _setting.get(SettingBoxKey.autoWearMedal, defaultValue: false);
 }

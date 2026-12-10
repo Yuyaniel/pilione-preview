@@ -309,6 +309,8 @@ class HeaderControl extends StatefulWidget {
     required this.controller,
     required this.videoDetailCtr,
     required this.heroTag,
+    this.canAdjustPageRatio,
+    this.onAdjustPageRatio,
     super.key,
   });
 
@@ -316,6 +318,8 @@ class HeaderControl extends StatefulWidget {
   final PlPlayerController controller;
   final VideoDetailController videoDetailCtr;
   final String heroTag;
+  final bool Function()? canAdjustPageRatio;
+  final VoidCallback? onAdjustPageRatio;
 
   @override
   State<HeaderControl> createState() => HeaderControlState();
@@ -382,8 +386,8 @@ class HeaderControl extends StatefulWidget {
         (reasonType, reasonDesc, banUid) {
           if (banUid) {
             final filter = ctr.filters;
-            if (filter.dmUid.add(extra.mid)) {
-              filter.count++;
+            // 上游 RuleFilter 改为只读视图，新增走 addUid（重复时返回 false）
+            if (filter.addUid(extra.mid)) {
               GStorage.localCache.put(LocalCacheKey.danmakuFilterRules, filter);
             }
             DanmakuFilterHttp.danmakuFilterAdd(filter: extra.mid, type: 2);
@@ -799,6 +803,16 @@ class HeaderControlState extends State<HeaderControl>
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 14),
             children: [
+              if (widget.canAdjustPageRatio?.call() ?? false)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.vertical_split_outlined, size: 20),
+                  title: const Text('页面比例', style: titleStyle),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    widget.onAdjustPageRatio?.call();
+                  },
+                ),
               if (plPlayerController.usesFullscreenLayout)
                 ListTile(
                   dense: true,

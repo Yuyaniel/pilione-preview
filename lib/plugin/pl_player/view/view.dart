@@ -374,7 +374,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
 
     _doubleTapGestureRecognizer = DoubleTapGestureRecognizer()
-      ..onDoubleTapDown = _onDoubleTapDown;
+      ..onDoubleTapDown = _onDoubleTapDown
+      ..onDoubleTap = _onDoubleTap
+      ..onDoubleTapCancel = () => _pendingMouseDoubleTapFullScreen = null;
 
     _scaleGestureRecognizer = PlayerScaleGestureRecognizer(
       debugOwner: this,
@@ -435,6 +437,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   @override
   void dispose() {
+    _pendingMouseDoubleTapFullScreen = null;
     _pendingTouchFullScreenToggle = null;
     _activeTouchPointers.clear();
     removeObserverMobile(this);
@@ -1015,7 +1018,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         isFullScreen || plPlayerController.isDesktopPip || maxWidth >= 500;
     List<BottomControlType> userSpecifyItemRight = [
       if (plPlayerController.showViewPoints) .viewPoints,
-      if (isNotFileSource && plPlayerController.showDmChart) .dmChart,
+      if (plPlayerController.showDmChart) .dmChart,
       if (plPlayerController.isAnim) .superResolution,
       if (isNotFileSource && anySeason) .episode,
       if (flag) .fit,
@@ -1272,10 +1275,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (!plPlayerController.hasToasted) {
           plPlayerController
             ..seekToPos = null
-            ..hasToasted = true;
-          if (plPlayerController.showSeekPreview) {
-            plPlayerController.showPreview.value = false;
-          }
+            ..hasToasted = true
+            ..hidePreviewIfNeeded();
           SmartDialog.showAttach(
             targetContext: context,
             alignment: .center,
@@ -1434,13 +1435,35 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
   }
 
+  bool? _pendingMouseDoubleTapFullScreen;
+
   void _onDoubleTapDown(TapDownDetails details) {
+    _pendingMouseDoubleTapFullScreen = null;
     switch (details.kind) {
       case ui.PointerDeviceKind.mouse when PlatformUtils.isDesktop:
-        plPlayerController.triggerFullScreen(status: !isFullScreen);
+        if (Platform.isMacOS) {
+          _pendingMouseDoubleTapFullScreen = !isFullScreen;
+        } else {
+          plPlayerController.triggerFullScreen(status: !isFullScreen);
+        }
       default:
         onDoubleTapDownMobile(details);
     }
+  }
+
+  void _onDoubleTap() {
+    final target = _pendingMouseDoubleTapFullScreen;
+    _pendingMouseDoubleTapFullScreen = null;
+    if (target == null) return;
+
+    // macOS 全屏过渡可能丢失鼠标 Up，等双击确认及本次指针路由结束后再切换。
+    scheduleMicrotask(() {
+      if (mounted &&
+          !plPlayerController.controlsLock.value &&
+          isFullScreen != target) {
+        plPlayerController.triggerFullScreen(status: target);
+      }
+    });
   }
 
   /// 淡出动画期间冻结的锁定提示内容（图标 + 文案）

@@ -59,6 +59,8 @@ abstract final class DownloadHttp {
         tryLook: !isLogin && Pref.p1080,
         forceHighQuality: forceHighQuality,
         videoType: videoType,
+        // 离线缓存沿用「按账号音量」解析，避免下载流与在线播放响度不一致
+        voiceBalance: true,
       );
     }
 
@@ -79,7 +81,9 @@ abstract final class DownloadHttp {
       final dash = response.dash;
 
       // segments
-      entry.segments = response.clipInfoList;
+      entry
+        ..segments = response.clipInfoList
+        ..volume = response.volume;
 
       if (dash != null) {
         final (
@@ -107,14 +111,14 @@ abstract final class DownloadHttp {
         final Type2File videoFile = Type2File(
           id: videoDash.id,
           baseUrl: videoUrl,
-          bandwidth: videoDash.bandWidth!,
-          codecid: videoDash.codecid!,
+          bandwidth: videoDash.bandWidth ?? 0,
+          codecid: videoDash.codecid ?? 0,
           size: 0,
           md5: '',
           noRexcode: false,
           frameRate: videoDash.frameRate ?? '',
-          width: videoDash.width!,
-          height: videoDash.height!,
+          width: videoDash.width ?? 1,
+          height: videoDash.height ?? 1,
           dashDrmType: 0,
         );
         List<Type2File>? audioFileList;
@@ -134,14 +138,14 @@ abstract final class DownloadHttp {
             Type2File(
               id: audioDash.id,
               baseUrl: audioUrl,
-              bandwidth: audioDash.bandWidth!,
-              codecid: audioDash.codecid!,
+              bandwidth: audioDash.bandWidth ?? 0,
+              codecid: audioDash.codecid ?? 0,
               size: 0,
               md5: '',
               noRexcode: false,
-              frameRate: audioDash.frameRate!,
-              width: audioDash.width!,
-              height: audioDash.height!,
+              frameRate: audioDash.frameRate ?? '',
+              width: audioDash.width ?? 1,
+              height: audioDash.height ?? 1,
               dashDrmType: 0,
             ),
           ];
@@ -162,11 +166,11 @@ abstract final class DownloadHttp {
         final List<Type1Segment> segmentList = [
           Type1Segment(
             backupUrls: [],
-            bytes: first.size!,
-            duration: first.length!,
+            bytes: first.size ?? 0,
+            duration: first.length ?? 0,
             md5: '',
             metaUrl: '',
-            order: first.order!,
+            order: first.order ?? 0,
             url: VideoUtils.getCdnUrl(first.playUrls),
           ),
         ];

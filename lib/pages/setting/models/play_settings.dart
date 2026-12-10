@@ -317,6 +317,12 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.keyboardControl,
     defaultVal: true,
   ),
+  const SwitchModel(
+    title: '自动佩戴直播间粉丝牌',
+    leading: Icon(MdiIcons.medalOutline),
+    setKey: SettingBoxKey.autoWearMedal,
+    defaultVal: false,
+  ),
   PopupModel(
     title: 'SuperChat (醒目留言) 显示类型',
     leading: const Icon(Icons.live_tv),
@@ -600,6 +606,10 @@ Future<void> showPlayerVolumeDialog(
   VoidCallback setState, {
   ValueChanged<double>? onChanged,
 }) {
+  if (Pref.enableAppVolume) {
+    SmartDialog.showToast('应用内音量开启时，播放器音量设置不生效');
+    return Future.value();
+  }
   return showVolumeDialog(
     context,
     title: const Text('播放器音量'),

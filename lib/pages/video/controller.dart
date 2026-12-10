@@ -14,6 +14,7 @@ import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart'
     show DanmakuElem;
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/grpc/player_trial.dart';
+import 'package:PiliPlus/utils/extension/media_query_compat.dart';
 import 'package:PiliPlus/utils/official_trial_playback.dart';
 import 'package:PiliPlus/utils/official_trial_quality.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
@@ -72,7 +73,6 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/danmaku_density_trend.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/high_quality_playback.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
@@ -204,6 +204,24 @@ class VideoDetailController extends GetxController
   String? audioUrl;
   Duration? defaultST;
   Duration? playedTime;
+
+  // 听视频页写回进度用：只在主动进入听视频后接收，避免从普通子页返回时误回拨
+  bool _acceptingAudioSync = false;
+  Duration? _pendingAudioSyncPosition;
+
+  void syncPositionFromAudio(Duration position) {
+    if (!_acceptingAudioSync) return;
+    playedTime = position;
+    _pendingAudioSyncPosition = position;
+  }
+
+  Duration? consumePendingAudioSyncPosition() {
+    _acceptingAudioSync = false;
+    final pos = _pendingAudioSyncPosition;
+    _pendingAudioSyncPosition = null;
+    return pos;
+  }
+
   String playedTimePos(bool hasParams) {
     final pos = playedTime?.inMilliseconds;
     if (pos != null && pos > 0) {
@@ -882,7 +900,8 @@ class VideoDetailController extends GetxController
   int get currPosInMilliseconds =>
       defaultST?.inMilliseconds ?? plPlayerController.positionInMilliseconds;
   @override
-  Future<void> seekTo(Duration duration) => plPlayerController.seekTo(duration);
+  Future<void> seekTo(Duration duration, {bool userInitiated = true}) =>
+      plPlayerController.seekTo(duration);
 
   @override
   Widget buildItem(Object item, Animation<double> animation) {
@@ -3287,6 +3306,8 @@ class VideoDetailController extends GetxController
   @override
   void onClose() {
     _playInfoLoad = null;
+    _acceptingAudioSync = false;
+    _pendingAudioSyncPosition = null;
     _clearOfficialTrial();
     cancelBackgroundHighQuality();
     unawaited(SmartDialog.dismiss(tag: _unlockTipTag));
@@ -3330,6 +3351,8 @@ class VideoDetailController extends GetxController
     }
 
     playedTime = null;
+    _acceptingAudioSync = false;
+    _pendingAudioSyncPosition = null;
     // 切分P/视频：作废挂起的后台高画质任务，新的一条重新开始观察
     cancelBackgroundHighQuality();
     _bgQaTriedCid = null;
@@ -3594,6 +3617,8 @@ class VideoDetailController extends GetxController
         }
       } catch (_) {}
     }
+    _pendingAudioSyncPosition = null;
+    _acceptingAudioSync = _autoPlay.value;
     AudioPage.toAudioPage(
       itemType: 1,
       id: id,
@@ -3657,11 +3682,11 @@ class VideoDetailController extends GetxController
         useSafeArea: true,
         isScrollControlled: true,
         constraints: BoxConstraints(
-          maxWidth: min(640, context.mediaQueryShortestSide),
+          maxWidth: min(640, MediaQueryCompat.shortestSide(context)),
         ),
         builder: (context) {
           final maxChildSize =
-              PlatformUtils.isMobile && !context.mediaQuerySize.isPortrait
+              PlatformUtils.isMobile && !MediaQueryCompat.isPortrait(context)
               ? 1.0
               : 0.7;
           return DraggableScrollableSheet(

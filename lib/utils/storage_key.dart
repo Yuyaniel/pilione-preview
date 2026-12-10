@@ -2,6 +2,7 @@
 
 abstract final class SettingBoxKey {
   static const String fullscreenLayout = 'fullscreenLayout';
+  static const String videoPaneRatio = 'videoPaneRatio';
 
   static const String btmProgressBehavior = 'btmProgressBehavior',
       defaultVideoQa = 'defaultVideoQa',
@@ -76,6 +77,7 @@ abstract final class SettingBoxKey {
       enableInAppPip = 'enableInAppPip',
       enableInAppPipToSystemPip = 'enableInAppPipToSystemPip',
       enableAutoLongPressSpeed = 'enableAutoLongPressSpeed',
+      enableLongPressSpeedLock = 'enableLongPressSpeedLock',
       useRelativeSlide = 'useRelativeSlide',
       sliderDuration = 'sliderOffset',
       enableQuickDouble = 'enableQuickDouble',
@@ -87,6 +89,7 @@ abstract final class SettingBoxKey {
       rcmdMode = 'rcmdMode',
       rcmdSource = 'rcmdSource',
       rcmdSources = 'rcmdSources',
+      rcmdLoadLimit = 'rcmdLoadLimit',
       enableSaveLastData = 'enableSaveLastData',
       minDurationForRcmd = 'minDurationForRcmd',
       minPlayForRcmd = 'minPlayForRcmd',
@@ -138,6 +141,7 @@ abstract final class SettingBoxKey {
       cdnSpeedTest = 'cdnSpeedTest',
       horizontalPreview = 'horizontalPreview',
       banWordForReply = 'banWordForReply',
+      banWordForReplyUpName = 'banWordForReplyUpName',
       banWordForZone = 'banWordForZone',
       savedRcmdTip = 'savedRcmdTip',
       openInBrowser = 'openInBrowser',
@@ -242,7 +246,8 @@ abstract final class SettingBoxKey {
       blockAtOnlyReply = 'blockAtOnlyReply',
       blockReplyAtCount = 'blockReplyAtCount',
       filterIntro = 'filterIntro',
-      showRefreshFAB = 'showRefreshFAB';
+      showRefreshFAB = 'showRefreshFAB',
+      autoWearMedal = 'autoWearMedal';
 
   static const String enableAiChat = 'enableAiChat',
       aiApiUrl = 'aiApiUrl',
@@ -319,6 +324,7 @@ abstract final class SettingBoxKey {
       danmakuEnlargeThreshold = 'danmakuEnlargeThreshold',
       danmakuEnlargeLogBase = 'danmakuEnlargeLogBase',
       danmakuWeight = 'danmakuWeight',
+      danmakuFilterEnabled = 'danmakuFilterEnabled',
       danmakuBlockType = 'danmakuBlockType',
       danmakuShowArea = 'danmakuShowArea',
       danmakuRows = 'danmakuRows',

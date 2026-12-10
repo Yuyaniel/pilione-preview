@@ -44,7 +44,8 @@ abstract final class UrlUtils {
     try {
       final response = await Request.dio
           .head(
-            url,
+            // 上游：部分短链必须带结尾斜杠才会返回 302
+            url.endsWith('/') ? url : '$url/',
             options: Options(
               followRedirects: false,
               validateStatus: (status) {
