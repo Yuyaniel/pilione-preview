@@ -667,6 +667,9 @@ abstract final class Pref {
     defaultValue: HttpString.sponsorBlockBaseUrl,
   );
 
+  static bool get blockAutoServer =>
+      _setting.get(SettingBoxKey.blockAutoServer, defaultValue: false);
+
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);
 

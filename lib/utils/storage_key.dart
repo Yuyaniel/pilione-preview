@@ -300,6 +300,7 @@ abstract final class SettingBoxKey {
       blockUserID = 'blockUserID',
       blockToast = 'blockToast',
       blockServer = 'blockServer',
+      blockAutoServer = 'blockAutoServer',
       blockSkipWhenSeekIntoSegment = 'blockSkipWhenSeekIntoSegment',
       blockTrack = 'blockTrack';
 
@@ -411,6 +412,11 @@ abstract final class LocalCacheKey {
       cdnNodeList = 'cdnNodeList',
       cdnNodeListTime = 'cdnNodeListTime',
       cdnNodeRegion = 'cdnNodeRegion',
+      sponsorBlockNodeList = 'sponsorBlockNodeList',
+      sponsorBlockNodeListTime = 'sponsorBlockNodeListTime',
+      sponsorBlockNodeSource = 'sponsorBlockNodeSource',
+      sponsorBlockNodeLatency = 'sponsorBlockNodeLatency',
+      sponsorBlockNodeProbeTime = 'sponsorBlockNodeProbeTime',
           /// 高画质最近一次远端请求/响应（cookie 已打码），仅本机留存，不参与导出
           highQualityLastRequest =
           'highQualityLastRequest',

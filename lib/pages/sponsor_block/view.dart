@@ -8,9 +8,11 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
+import 'package:PiliPlus/pages/sponsor_block/widgets/node_list_dialog.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/sponsor_block_node_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -41,6 +43,8 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   bool _blockSkipWhenSeekIntoSegment = Pref.blockSkipWhenSeekIntoSegment;
   String _blockServer = Pref.blockServer;
   bool _blockTrack = Pref.blockTrack;
+  bool _autoServer = Pref.blockAutoServer;
+  List<SponsorBlockNode> _nodes = const [];
   final _serverStatus = Rxn<bool>();
   final _userInfo = LoadingState<UserInfo>.loading().obs;
 
@@ -51,6 +55,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     super.initState();
     _checkServerStatus();
     _getUserInfo();
+    _loadNodes();
+    if (_autoServer) {
+      _autoSelect();
+    }
   }
 
   @override
@@ -69,6 +77,69 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
       'minutesSaved',
       'segmentCount',
     ], userId: _userId);
+  }
+
+  Future<void> _loadNodes() async {
+    final nodes = await SponsorBlockNodeStore.load();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _nodes = nodes);
+  }
+
+  Future<void> _autoSelect({bool force = false}) async {
+    final message = await SponsorBlockNodeStore.autoSelectIfNeeded(force: force);
+    if (!mounted) {
+      return;
+    }
+    if (message != null) {
+      SmartDialog.showToast(message);
+    }
+    setState(() => _blockServer = Pref.blockServer);
+    await _checkServerStatus();
+    await _getUserInfo();
+  }
+
+  Future<void> _applyServer(String url) async {
+    await SponsorBlockNodeStore.apply(url);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _blockServer = Pref.blockServer);
+    await _checkServerStatus();
+    await _getUserInfo();
+  }
+
+  Future<void> _setAutoServer(bool value) async {
+    if (value == _autoServer) {
+      return;
+    }
+    setState(() => _autoServer = value);
+    await setting.put(SettingBoxKey.blockAutoServer, value);
+    if (!value) {
+      return;
+    }
+    if (_nodes.isEmpty) {
+      final error = await SponsorBlockNodeStore.importFrom(
+        SponsorBlockNodeStore.recommendManifestUrl,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (error != null) {
+        SmartDialog.showToast('自动导入清单失败：$error');
+        setState(() => _autoServer = false);
+        await setting.put(SettingBoxKey.blockAutoServer, false);
+        return;
+      }
+      await _loadNodes();
+    }
+    await _autoSelect(force: true);
+  }
+
+  String _formatDate(DateTime time) {
+    String pad(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}-${pad(time.month)}-${pad(time.day)}';
   }
 
   Widget _blockLimitItem(
@@ -361,6 +432,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 keyboardType: TextInputType.url,
                 controller: _textController,
                 autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'https://bsb.example.com',
+                  helperText: '填接口基址，不要带 /api',
+                ),
               ),
               actions: [
                 TextButton(
@@ -434,6 +509,64 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
         trailing: Text(
           status,
           style: TextStyle(fontSize: 13, color: color),
+        ),
+      );
+    },
+  );
+
+  Widget _serverListItem(
+    ThemeData theme,
+    TextStyle titleStyle,
+    TextStyle subTitleStyle,
+  ) => Builder(
+    builder: (context) {
+      final updateTime = SponsorBlockNodeStore.updateTime;
+      final subtitle = _nodes.isEmpty
+          ? '未导入清单，点此导入'
+          : '已导入 ${_nodes.length} 个节点'
+                '${updateTime == null ? '' : '，更新于 ${_formatDate(updateTime)}'}';
+      return ListTile(
+        dense: true,
+        title: Text('服务器节点清单', style: titleStyle),
+        subtitle: Text(subtitle, style: subTitleStyle),
+        onTap: () async {
+          final url = await showDialog<String>(
+            context: context,
+            builder: (_) =>
+                SponsorBlockNodeDialog(currentServer: _blockServer),
+          );
+          if (!mounted) {
+            return;
+          }
+          await _loadNodes();
+          if (url == null) {
+            return;
+          }
+          await _applyServer(url);
+        },
+      );
+    },
+  );
+
+  Widget _autoServerItem(
+    ThemeData theme,
+    TextStyle titleStyle,
+    TextStyle subTitleStyle,
+  ) => Builder(
+    builder: (context) {
+      return ListTile(
+        dense: true,
+        onTap: () => _setAutoServer(!_autoServer),
+        title: Text('自动选择最低延迟节点', style: titleStyle),
+        subtitle: Text(
+          '开启后启动 App 或打开本页时测速，自动切换到清单中最快的可用节点；'
+          '未导入清单时会先拉取推荐清单',
+          style: subTitleStyle,
+        ),
+        trailing: Transform.scale(
+          alignment: Alignment.centerRight,
+          scale: 0.8,
+          child: Switch(value: _autoServer, onChanged: _setAutoServer),
         ),
       );
     },
@@ -558,6 +691,14 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           sliverDivider,
           SliverToBoxAdapter(
             child: _blockServerItem(theme, titleStyle, subTitleStyle),
+          ),
+          sliverDivider,
+          SliverToBoxAdapter(
+            child: _serverListItem(theme, titleStyle, subTitleStyle),
+          ),
+          sliverDivider,
+          SliverToBoxAdapter(
+            child: _autoServerItem(theme, titleStyle, subTitleStyle),
           ),
           dividerL,
           SliverToBoxAdapter(child: _aboutItem(titleStyle, subTitleStyle)),

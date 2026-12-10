@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:PiliPlus/build_config.dart';
@@ -9,6 +10,7 @@ import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
+import 'package:PiliPlus/utils/sponsor_block_node_store.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:dio/dio.dart';
@@ -70,6 +72,10 @@ abstract final class SponsorBlock {
       if (res.data case final List list) {
         return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
       }
+    }
+    // 网络层失败时，若开启了自动选择，后台重测一次节点，避免卡在坏节点上
+    if (res.statusCode == -1) {
+      unawaited(SponsorBlockNodeStore.autoSelectIfNeeded(force: true));
     }
     return getErrMsg(res);
   }
