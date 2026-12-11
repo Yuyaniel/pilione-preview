@@ -33,7 +33,7 @@ class FullscreenAuthorChip extends StatelessWidget {
             height: 24,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.45),
+                color: Colors.black.withValues(alpha: 0.30),
                 borderRadius: const BorderRadius.all(Radius.circular(12)),
               ),
             ),
