@@ -17,6 +17,7 @@ import 'package:PiliPlus/services/download/download_folder_service.dart';
 import 'package:PiliPlus/services/download/download_library_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
+import 'package:PiliPlus/services/mcp/mcp_server.dart';
 import 'package:PiliPlus/services/route_stack_observer.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
@@ -290,6 +291,8 @@ Future<void> _bootstrap() async {
   RequestUtils.syncHistoryStatus();
   // 空降助手：开启自动选择时，启动后静默测速一次，不阻塞首屏
   unawaited(SponsorBlockNodeStore.autoSelectIfNeeded());
+  // MCP：开启后启动本地服务，供外部 agent 连接
+  unawaited(McpServer.instance.startIfEnabled());
   // 预热 WBI key 与解析服务连接，把冷启动成本挪到用户还没进视频的时候
   HighQualityPlayback.warmUp();
 

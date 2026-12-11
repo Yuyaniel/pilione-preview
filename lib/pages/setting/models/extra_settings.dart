@@ -72,6 +72,12 @@ List<SettingsModel> get extraSettings => [
       onTap: (context) => Get.toNamed('/sponsorBlock'),
     ),
   ),
+  NormalModel(
+    title: 'MCP 服务',
+    subtitle: '让外部 agent 读写关注列表与本地备注',
+    leading: const Icon(Icons.smart_toy_outlined),
+    onTap: (context, setState) => Get.toNamed('/mcpServer'),
+  ),
   PopupModel<SkipType>(
     title: '番剧片头/片尾跳过类型',
     leading: const Icon(MdiIcons.debugStepOver),

@@ -452,8 +452,11 @@ abstract final class Api {
   static const String followUpTag = '/x/relation/tags';
 
   // 设置Up主分组
-  // 0 添加至默认分组  否则使用,分割tagid
-  static const String addUsers = '/x/relation/tags/addUsers';
+    // 0 添加至默认分组  否则使用,分割tagid
+    static const String addUsers = '/x/relation/tags/addUsers';
+
+    // 移动到指定分组
+    static const String moveUsers = '/x/relation/tags/moveUsers';
 
   static const String addSpecial = '/x/relation/tag/special/add';
 

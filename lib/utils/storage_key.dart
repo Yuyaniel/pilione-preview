@@ -344,6 +344,10 @@ abstract final class SettingBoxKey {
   static const String systemProxyHost = 'systemProxyHost',
       systemProxyPort = 'systemProxyPort';
 
+  static const String mcpServerEnabled = 'mcpServerEnabled',
+      mcpServerPort = 'mcpServerPort',
+      mcpServerToken = 'mcpServerToken';
+
   static const String themeMode = 'themeMode',
       defaultTextScale = 'textScale',
       appFontWeightV2 = 'appFontWeightV2',

@@ -673,6 +673,15 @@ abstract final class Pref {
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);
 
+  static bool get mcpServerEnabled =>
+      _setting.get(SettingBoxKey.mcpServerEnabled, defaultValue: false);
+
+  static int get mcpServerPort =>
+      _setting.get(SettingBoxKey.mcpServerPort, defaultValue: 18765);
+
+  static String get mcpServerToken =>
+      _setting.get(SettingBoxKey.mcpServerToken, defaultValue: '');
+
   static bool get checkDynamic =>
       _setting.get(SettingBoxKey.checkDynamic, defaultValue: true);
 

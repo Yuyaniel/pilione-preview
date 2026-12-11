@@ -891,7 +891,11 @@ abstract final class VideoHttp {
       }
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      final code = res.data['code'];
+      return Error(
+        res.data['message'],
+        code: code is int ? code : res.statusCode,
+      );
     }
   }
 

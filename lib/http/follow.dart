@@ -4,7 +4,7 @@ import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/follow/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
-import 'package:dio/dio.dart' show Options, Headers;
+import 'package:dio/dio.dart' show Headers, Options, Response;
 
 abstract final class FollowHttp {
   static Future<LoadingState<FollowData>> followings({
@@ -26,8 +26,18 @@ abstract final class FollowHttp {
     if (res.data['code'] == 0) {
       return Success(FollowData.fromJson(res.data['data']));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return _error(res);
     }
+  }
+
+  static Error _error(Response res) {
+    final code = res.data['code'];
+    return Error(
+      code is int
+          ? (errorMsg[code] ?? res.data['message'])
+          : res.data['message'],
+      code: code is int ? code : res.statusCode,
+    );
   }
 
   static Future<LoadingState<void>> sortFollowTag({

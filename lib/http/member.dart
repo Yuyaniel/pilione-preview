@@ -516,7 +516,7 @@ abstract final class MemberHttp {
             .toList(),
       );
     } else {
-      return Error(res.data['message']);
+      return _error(res);
     }
   }
 
@@ -558,7 +558,32 @@ abstract final class MemberHttp {
     if (res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return _error(res);
+    }
+  }
+
+  // 移动到指定分组
+  static Future<LoadingState<void>> moveUsers(
+    String fids,
+    String tagids,
+  ) async {
+    final res = await Request().post(
+      Api.moveUsers,
+      queryParameters: {
+        'x-bili-device-req-json':
+            '{"platform":"web","device":"pc","spmid":"333.1387"}',
+      },
+      data: {
+        'fids': fids,
+        'tagids': tagids,
+        'csrf': Accounts.main.csrf,
+      },
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    if (res.data['code'] == 0) {
+      return const Success(null);
+    } else {
+      return _error(res);
     }
   }
 
@@ -570,15 +595,21 @@ abstract final class MemberHttp {
     int ps = 20,
     String orderType = '', // ''=>最近关注，'attention'=>最常访问
   }) async {
+    final query = <String, Object>{
+      'mid': ?mid,
+      'tagid': ?tagid,
+      'pn': ?pn,
+      'ps': ps,
+      'order_type': orderType,
+    };
+    // 分组接口近年收紧风控，能拿到 WBI key 时补签；拿不到就按原参数请求
+    final mixinKey = await WbiSign.getWbiKeys();
+    if (mixinKey.isNotEmpty) {
+      WbiSign.encWbi(query, mixinKey);
+    }
     final res = await Request().get(
       Api.followUpGroup,
-      queryParameters: {
-        'mid': mid,
-        'tagid': tagid,
-        'pn': pn,
-        'ps': ps,
-        'order_type': orderType,
-      },
+      queryParameters: query,
     );
     if (res.data['code'] == 0) {
       return Success(
@@ -591,7 +622,7 @@ abstract final class MemberHttp {
         ),
       );
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return _error(res);
     }
   }
 
@@ -611,7 +642,7 @@ abstract final class MemberHttp {
     if (res.data['code'] == 0) {
       return Success(res.data['data']['tagid']);
     } else {
-      return Error(res.data['message']);
+      return _error(res);
     }
   }
 
@@ -655,8 +686,89 @@ abstract final class MemberHttp {
     if (res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return _error(res);
     }
+  }
+
+  // 查询单个用户当前所在分组（tag 列表）
+  static Future<LoadingState<List<int>>> relationTags(int mid) async {
+    final query = <String, Object>{'fid': mid};
+    final mixinKey = await WbiSign.getWbiKeys();
+    if (mixinKey.isNotEmpty) {
+      WbiSign.encWbi(query, mixinKey);
+    }
+    final res = await Request().get(
+      Api.relation,
+      queryParameters: query,
+    );
+    if (res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? _relationTagIds(data['tag']) : const []);
+    } else {
+      return _error(res);
+    }
+  }
+
+  // 批量查询用户当前所在分组
+  static Future<LoadingState<Map<int, List<int>>>> relationTagsBatch(
+    List<int> mids,
+  ) async {
+    final query = <String, Object>{'fids': mids.join(',')};
+    final mixinKey = await WbiSign.getWbiKeys();
+    if (mixinKey.isNotEmpty) {
+      WbiSign.encWbi(query, mixinKey);
+    }
+    final res = await Request().get(
+      Api.relations,
+      queryParameters: query,
+    );
+    if (res.data['code'] == 0) {
+      final data = res.data['data'];
+      if (data is Map) {
+        final map = <int, List<int>>{};
+        for (final entry in data.entries) {
+          final mid = int.tryParse(entry.key.toString());
+          if (mid != null && entry.value is Map) {
+            map[mid] = _relationTagIds((entry.value as Map)['tag']);
+          }
+        }
+        if (map.isNotEmpty) {
+          return Success(map);
+        }
+      }
+      return const Error('关系接口返回格式异常');
+    } else {
+      return _error(res);
+    }
+  }
+
+  static List<int> _relationTagIds(dynamic tag) {
+    if (tag is! List) {
+      return const [];
+    }
+    final ids = <int>[];
+    for (final item in tag) {
+      final raw = item is Map ? item['tagid'] : item;
+      final id = raw is int
+          ? raw
+          : raw is num
+          ? raw.toInt()
+          : int.tryParse('$raw');
+      if (id is int) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  static Error _error(Response res) {
+    final code = res.data['code'];
+    return Error(
+      code is int
+          ? (errorMsg[code] ?? res.data['message'])
+          : res.data['message'],
+      code: code is int ? code : res.statusCode,
+    );
   }
 
   // 获取up置顶
