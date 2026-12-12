@@ -20,6 +20,23 @@ void main() {
     expect(calls, 1);
   });
 
+  test('a timed out wait can still reuse the same request later', () async {
+    final response = Completer<String>();
+    var calls = 0;
+    final prefetch = PlaybackPrefetch(() {
+      calls++;
+      return response.future;
+    });
+
+    await expectLater(
+      prefetch.resolve().timeout(const Duration(milliseconds: 10)),
+      throwsA(isA<TimeoutException>()),
+    );
+    response.complete('trial');
+    expect(await prefetch.resolve(), 'trial');
+    expect(calls, 1);
+  });
+
   test(
     'slow request leaves ordinary startup free and is reused later',
     () async {
@@ -65,6 +82,7 @@ void main() {
       response.completeError(error);
       await Future<void>.delayed(Duration.zero);
       expect(prefetch.ready, isNull);
+      expect(prefetch.isFailed, isTrue);
       await expectLater(prefetch.resolve(), throwsA(same(error)));
     },
   );

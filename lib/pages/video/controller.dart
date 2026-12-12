@@ -1138,6 +1138,7 @@ class VideoDetailController extends GetxController
             cid: expectedCid,
             quality: quality!,
             voiceBalance: plPlayerController.enableAudioNormalization,
+            bypassCache: true,
           );
           if (!isCurrent()) return null;
           final refreshedVideo = result.playUrl.dash?.video
@@ -1343,6 +1344,7 @@ class VideoDetailController extends GetxController
   bool _applyingOfficialTrialPreset = false;
   int _officialTrialPresetRevision = 0;
   _OfficialTrialPrefetch? _officialTrialPrefetch;
+  static const _trialFirstOpenWait = Duration(milliseconds: 1200);
 
   /// Keep the normal tier catalogue after a trial response replaces [data].
   PlayUrlModel get qualityMenuData => _officialQualityData ?? data;
@@ -1508,15 +1510,47 @@ class VideoDetailController extends GetxController
     );
   }
 
-  void _prefetchOfficialTrial(int? quality) {
+  bool _startsFullScreen(bool autoFullScreenFlag) =>
+      plPlayerController.isFullScreen.value ||
+      (autoFullScreenFlag &&
+          _autoPlay.value &&
+          plPlayerController.autoEnterFullScreen);
+
+  int _maxPresetQuality({required bool? isWiFi}) =>
+      !PlatformUtils.isMobile || (isWiFi ?? true)
+      ? Pref.defaultVideoQa
+      : Pref.defaultVideoQaCellular;
+
+  /// 在普通 playurl 之前按最高屏幕预设提前发起试用请求。
+  /// 响应包含更低档位，半屏可直接从同一响应里选，不必再请求。
+  void _prefetchPresetTrial({required bool? isWiFi}) {
+    _prefetchOfficialTrial(
+      OfficialTrialQuality.earlyRequest(
+        enabled: canTryOfficialQuality,
+        preference: _maxPresetQuality(isWiFi: isWiFi),
+      ),
+      optimistic: true,
+    );
+  }
+
+  void _prefetchOfficialTrial(int? quality, {bool optimistic = false}) {
     final account = Accounts.video;
     if (!canTryOfficialQuality ||
         !_shouldInitPlayer ||
         quality == null ||
-        !isOfficialTrialQuality(quality) ||
+        (!optimistic && !isOfficialTrialQuality(quality)) ||
+        (optimistic && quality <= 80) ||
         !account.isLogin ||
         account.accessKey?.isNotEmpty != true ||
         currLang.value?.isNotEmpty == true) {
+      if (!optimistic) _officialTrialPrefetch = null;
+      return;
+    }
+    final existing = _officialTrialPrefetch;
+    if (existing != null &&
+        existing.isCurrent() &&
+        !existing.request.isFailed &&
+        existing.quality >= quality) {
       return;
     }
     final generation = _qualityGen;
@@ -1551,9 +1585,8 @@ class VideoDetailController extends GetxController
     required bool autoFullScreenFlag,
   }) async {
     final prefetch = _officialTrialPrefetch;
-    final result = prefetch?.request.ready;
     if (prefetch == null ||
-        result == null ||
+        prefetch.request.isFailed ||
         isWiFi == null ||
         !prefetch.isCurrent() ||
         !_shouldInitPlayer) {
@@ -1561,18 +1594,36 @@ class VideoDetailController extends GetxController
     }
     final quality = _preferredOfficialQuality(
       isWiFi: isWiFi,
-      fullScreen:
-          plPlayerController.isFullScreen.value ||
-          (autoFullScreenFlag &&
-              _autoPlay.value &&
-              plPlayerController.autoEnterFullScreen),
+      fullScreen: _startsFullScreen(autoFullScreenFlag),
     );
-    if (prefetch.quality != quality) return false;
+    if (quality == null || !isOfficialTrialQuality(quality)) return false;
+    var result = prefetch.request.ready;
+    if (result == null) {
+      try {
+        result = await prefetch.request.resolve().timeout(
+          _trialFirstOpenWait,
+        );
+      } catch (_) {
+        return false;
+      }
+      if (!prefetch.isCurrent() || !_shouldInitPlayer) {
+        return false;
+      }
+    }
     final target = OfficialTrialQuality.trialTarget(
-      requested: prefetch.quality,
+      requested: quality,
       available: result.playUrl.dash?.video?.map((v) => v.id) ?? const [],
     );
-    if (target == null) return false;
+    final normalAvailable =
+        data.dash?.video?.map((item) => item.id) ?? const <int>[];
+    if (target == null ||
+        !OfficialTrialQuality.canStartWith(
+          target: target,
+          preferred: quality,
+          normalAvailable: normalAvailable,
+        )) {
+      return false;
+    }
     final ctrl = plPlayerController;
     final previous = data;
     final oldVideo = firstVideo;
@@ -1616,6 +1667,13 @@ class VideoDetailController extends GetxController
       );
     } catch (_) {
       if (!prefetch.isCurrent()) return true;
+      OfficialTrialPlayback.invalidate(
+        account: Accounts.video,
+        aid: aid,
+        cid: cid.value,
+        quality: prefetch.quality,
+        voiceBalance: plPlayerController.enableAudioNormalization,
+      );
       data = previous;
       _officialTrial = null;
       _officialTrialData = null;
@@ -1652,7 +1710,7 @@ class VideoDetailController extends GetxController
                     isWiFi: isWiFi,
                     fullScreen: ctrl.isFullScreen.value,
                   ) ==
-                  prefetch.quality)) {
+                  target)) {
         _officialTrialPresetPending = false;
       }
     }
@@ -1705,21 +1763,28 @@ class VideoDetailController extends GetxController
         '正在切换 ${VideoQuality.fromCode(quality).shortDesc}…',
       );
     }
+    var requestQuality = quality;
     try {
       final prefetch = _officialTrialPrefetch;
       _officialTrialPrefetch = null;
-      final result =
-          await (prefetch != null &&
-                  prefetch.quality == quality &&
-                  prefetch.isCurrent()
-              ? prefetch.request.resolve()
-              : OfficialTrialPlayback.request(
-                  account: account,
-                  aid: aid,
-                  cid: currentCid,
-                  quality: quality,
-                  voiceBalance: plPlayerController.enableAudioNormalization,
-                ));
+      final reuse =
+          prefetch != null &&
+          !prefetch.request.isFailed &&
+          OfficialTrialQuality.canReusePrefetch(
+            requested: prefetch.quality,
+            target: quality,
+          ) &&
+          prefetch.isCurrent();
+      if (reuse) requestQuality = prefetch.quality;
+      final result = await (reuse
+          ? prefetch.request.resolve()
+          : OfficialTrialPlayback.request(
+              account: account,
+              aid: aid,
+              cid: currentCid,
+              quality: quality,
+              voiceBalance: plPlayerController.enableAudioNormalization,
+            ));
       if (!isCurrent() || !identical(previous, data)) return;
       final response = result.playUrl;
       final target = OfficialTrialQuality.trialTarget(
@@ -1782,6 +1847,13 @@ class VideoDetailController extends GetxController
         }
       } catch (_) {
         if (!isCurrent()) return;
+        OfficialTrialPlayback.invalidate(
+          account: account,
+          aid: aid,
+          cid: currentCid,
+          quality: requestQuality,
+          voiceBalance: plPlayerController.enableAudioNormalization,
+        );
         data = previous;
         _officialTrial = oldTrial;
         _officialTrialData = oldTrialData;
@@ -2546,6 +2618,8 @@ class VideoDetailController extends GetxController
   ) async {
     final generation = _qualityGen;
     final playInfoLoad = _beginPlayInfoLoad();
+    // playurl 不依赖 WiFi 判定，先发出去，和后面的平台通道检查并行。
+    final urlFuture = _getVideoUrl(VideoQuality.hdrVivid.code);
     bool? netIsWiFi;
     if (!_autoPlayNetworkChecked) {
       _autoPlayNetworkChecked = true;
@@ -2579,7 +2653,21 @@ class VideoDetailController extends GetxController
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
     }
 
-    final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
+    if (reinitializePlayer) {
+      if (canTryOfficialQuality && _shouldInitPlayer) {
+        unawaited(
+          plPlayerController.preparePlayer().catchError((
+            Object e,
+            StackTrace s,
+          ) {
+            Utils.reportError(e, s);
+          }),
+        );
+      }
+      _prefetchPresetTrial(isWiFi: netIsWiFi);
+    }
+
+    final result = await urlFuture;
     if (!_isCurrentPlayInfoLoad(playInfoLoad) || generation != _qualityGen) {
       return;
     }
@@ -2605,11 +2693,7 @@ class VideoDetailController extends GetxController
       currLang.value = data.curLanguage;
 
       volume = data.volume;
-      final startFullScreen =
-          plPlayerController.isFullScreen.value ||
-          (autoFullScreenFlag &&
-              _autoPlay.value &&
-              plPlayerController.autoEnterFullScreen);
+      final startFullScreen = _startsFullScreen(autoFullScreenFlag);
       if (reinitializePlayer) {
         _officialTrialPresetRevision++;
         _officialTrialPresetPending = canTryOfficialQuality;
@@ -2620,11 +2704,13 @@ class VideoDetailController extends GetxController
               generation != _qualityGen) {
             return;
           }
+          final menuTarget = _preferredOfficialQuality(
+            isWiFi: isWiFi,
+            fullScreen: startFullScreen,
+          );
+          final maxPreset = _maxPresetQuality(isWiFi: isWiFi);
           _prefetchOfficialTrial(
-            _preferredOfficialQuality(
-              isWiFi: isWiFi,
-              fullScreen: startFullScreen,
-            ),
+            isOfficialTrialQuality(maxPreset) ? maxPreset : menuTarget,
           );
         }
       }

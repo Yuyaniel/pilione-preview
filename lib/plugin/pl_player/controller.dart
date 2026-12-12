@@ -89,6 +89,8 @@ typedef PlayOwner = ({String tag, Type? type});
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
   VideoController? _videoController;
+  Future<Player?>? _playerInitFuture;
+  Player? _disposedPlayer;
 
   static PlPlayerController? _instance;
 
@@ -917,7 +919,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 测试用：注入 Player 并只启动监听，不触发单例初始化
   PlPlayerController.forTesting(Player player)
-      : _videoPlayerController = player {
+    : _videoPlayerController = player {
     _playerCount = 1;
     enableHeart = false;
     _startListeners(player);
@@ -1547,6 +1549,43 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  Future<Player?> _ensurePlayerInitialized() {
+    final existing = _videoPlayerController;
+    if (existing != null) return Future.value(existing);
+    return _playerInitFuture ??= _initPlayer()
+        .then<Player?>((player) {
+          if (_playerCount == 0) {
+            _disposePreparedPlayer(player);
+            return null;
+          }
+          return player;
+        })
+        .whenComplete(() {
+          _playerInitFuture = null;
+        });
+  }
+
+  void _disposePreparedPlayer(Player player) {
+    if (identical(_disposedPlayer, player)) return;
+    _disposedPlayer = player;
+    _removeListeners();
+    player.dispose();
+    _videoController = null;
+  }
+
+  /// 预热 mpv 与视频纹理，让网络请求和播放器创建并行。
+  /// 只用于普通投稿试用起播；番剧的着色器初始化仍留在 setDataSource 内。
+  Future<void> preparePlayer() async {
+    if (_videoPlayerController != null || _playerCount == 0) return;
+    final player = await _ensurePlayerInitialized();
+    if (player == null) return;
+    if (_playerCount == 0) {
+      _disposePreparedPlayer(player);
+      return;
+    }
+    _videoPlayerController ??= player;
+  }
+
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
     if (PlatformUtils.isMobile && Pref.enableAppVolume) {
@@ -1647,15 +1686,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     var player = _videoPlayerController;
 
     if (player == null) {
-      player = await _initPlayer();
+      final prepared = await _ensurePlayerInitialized();
+      if (prepared == null) return;
       if (_playerCount == 0) {
-        _removeListeners();
-        player.dispose();
-        player = null;
-        _videoController = null;
+        _disposePreparedPlayer(prepared);
         return;
       }
-      _videoPlayerController = player;
+      player = prepared;
+      _videoPlayerController = prepared;
       if (isAnim && superResolutionType.value != .disable) {
         await setShader();
       }

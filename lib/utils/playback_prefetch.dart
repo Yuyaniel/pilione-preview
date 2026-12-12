@@ -21,6 +21,7 @@ class PlaybackPrefetch<T extends Object> {
   StackTrace? _stack;
 
   T? get ready => _ready;
+  bool get isFailed => _error != null;
 
   Future<T> resolve() async {
     final value = await _completion;
