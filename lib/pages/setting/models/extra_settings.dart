@@ -78,6 +78,12 @@ List<SettingsModel> get extraSettings => [
     leading: const Icon(Icons.smart_toy_outlined),
     onTap: (context, setState) => Get.toNamed('/mcpServer'),
   ),
+  NormalModel(
+    title: '局域网同步',
+    subtitle: '把本机配置推送到同一网络下的其它设备',
+    leading: const Icon(Icons.devices_other_outlined),
+    onTap: (context, setState) => Get.toNamed('/lanSync'),
+  ),
   PopupModel<SkipType>(
     title: '番剧片头/片尾跳过类型',
     leading: const Icon(MdiIcons.debugStepOver),

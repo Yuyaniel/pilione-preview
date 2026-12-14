@@ -348,6 +348,10 @@ abstract final class SettingBoxKey {
       mcpServerPort = 'mcpServerPort',
       mcpServerToken = 'mcpServerToken';
 
+  static const String lanSyncEnabled = 'lanSyncEnabled',
+      lanSyncPort = 'lanSyncPort',
+      lanSyncDeviceId = 'lanSyncDeviceId';
+
   static const String themeMode = 'themeMode',
       defaultTextScale = 'textScale',
       appFontWeightV2 = 'appFontWeightV2',

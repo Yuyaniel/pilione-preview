@@ -682,6 +682,12 @@ abstract final class Pref {
   static String get mcpServerToken =>
       _setting.get(SettingBoxKey.mcpServerToken, defaultValue: '');
 
+  static bool get lanSyncEnabled =>
+      _setting.get(SettingBoxKey.lanSyncEnabled, defaultValue: false);
+
+  static int get lanSyncPort =>
+      _setting.get(SettingBoxKey.lanSyncPort, defaultValue: 6888);
+
   static bool get checkDynamic =>
       _setting.get(SettingBoxKey.checkDynamic, defaultValue: true);
 

@@ -27,6 +27,7 @@ import 'package:PiliPlus/pages/history/view.dart';
 import 'package:PiliPlus/pages/history_search/view.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/hot/view.dart';
+import 'package:PiliPlus/pages/lan_sync/view.dart';
 import 'package:PiliPlus/pages/later/view.dart';
 import 'package:PiliPlus/pages/later_search/view.dart';
 import 'package:PiliPlus/pages/live_dm_block/view.dart';
@@ -152,6 +153,7 @@ class Routes {
     GetPage(name: '/logs', page: () => const LogsPage()),
     //
     GetPage(name: '/mcpServer', page: () => const McpServerPage()),
+    GetPage(name: '/lanSync', page: () => const LanSyncPage()),
     // 订阅
     GetPage(name: '/subscription', page: () => const SubPage()),
     // 订阅详情
