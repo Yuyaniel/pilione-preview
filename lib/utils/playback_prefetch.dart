@@ -15,6 +15,7 @@ class PlaybackPrefetch<T extends Object> {
     );
   }
 
+  final _elapsed = Stopwatch()..start();
   late final Future<T?> _completion;
   T? _ready;
   Object? _error;
@@ -22,6 +23,12 @@ class PlaybackPrefetch<T extends Object> {
 
   T? get ready => _ready;
   bool get isFailed => _error != null;
+
+  Future<T?> readyWithin(Duration budget) {
+    final remaining = budget - _elapsed.elapsed;
+    if (remaining <= Duration.zero) return Future.value(_ready);
+    return _completion.timeout(remaining, onTimeout: () => null);
+  }
 
   Future<T> resolve() async {
     final value = await _completion;

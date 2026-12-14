@@ -20,6 +20,32 @@ void main() {
     expect(calls, 1);
   });
 
+  test('startup budget includes time spent prefetching', () async {
+    final response = Completer<String>();
+    final prefetch = PlaybackPrefetch(() => response.future);
+    const budget = Duration(milliseconds: 10);
+    await Future<void>.delayed(budget * 2);
+    final startup = prefetch.readyWithin(budget);
+    response.complete('late');
+    expect(await startup, isNull);
+    expect(await prefetch.resolve(), 'late');
+    expect(await prefetch.readyWithin(budget), 'late');
+  });
+
+  test('startup can use a response within the remaining budget', () async {
+    final response = Completer<String>();
+    final prefetch = PlaybackPrefetch(() => response.future);
+    final startup = prefetch.readyWithin(const Duration(seconds: 1));
+    response.complete('trial');
+    expect(await startup, 'trial');
+  });
+
+  test('startup falls back on failure and retains the error', () async {
+    final prefetch = PlaybackPrefetch<String>(() => throw StateError('failed'));
+    expect(await prefetch.readyWithin(const Duration(seconds: 1)), isNull);
+    await expectLater(prefetch.resolve(), throwsStateError);
+  });
+
   test('a timed out wait can still reuse the same request later', () async {
     final response = Completer<String>();
     var calls = 0;

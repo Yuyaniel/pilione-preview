@@ -1578,8 +1578,7 @@ class VideoDetailController extends GetxController
     );
   }
 
-  /// Consume a ready trial without opening the ordinary source first. No wait
-  /// for the trial request is added to the normal first-frame path.
+  /// 首帧等待预算从预取发起时计算，超时仍可复用同一次请求。
   Future<bool> _initPrefetchedOfficialTrial({
     required bool? isWiFi,
     required bool autoFullScreenFlag,
@@ -1599,14 +1598,8 @@ class VideoDetailController extends GetxController
     if (quality == null || !isOfficialTrialQuality(quality)) return false;
     var result = prefetch.request.ready;
     if (result == null) {
-      try {
-        result = await prefetch.request.resolve().timeout(
-          _trialFirstOpenWait,
-        );
-      } catch (_) {
-        return false;
-      }
-      if (!prefetch.isCurrent() || !_shouldInitPlayer) {
+      result = await prefetch.request.readyWithin(_trialFirstOpenWait);
+      if (result == null || !prefetch.isCurrent() || !_shouldInitPlayer) {
         return false;
       }
     }
@@ -2630,6 +2623,23 @@ class VideoDetailController extends GetxController
         }
       }
     }
+    final prepareTrial =
+        reinitializePlayer &&
+        canTryOfficialQuality &&
+        _isCurrentPlayInfoLoad(playInfoLoad) &&
+        generation == _qualityGen;
+    final waitForNetwork =
+        PlatformUtils.isMobile &&
+        netIsWiFi == null &&
+        Pref.defaultVideoQa != Pref.defaultVideoQaCellular;
+    if (prepareTrial && _shouldInitPlayer) {
+      unawaited(
+        plPlayerController.preparePlayer().catchError((Object e, StackTrace s) {
+          Utils.reportError(e, s);
+        }),
+      );
+      if (!waitForNetwork) _prefetchPresetTrial(isWiFi: netIsWiFi);
+    }
     if (plPlayerController.enableSponsorBlock && isBlock && !fromReset) {
       querySponsorBlock(bvid: bvid, cid: cid.value);
     }
@@ -2653,17 +2663,10 @@ class VideoDetailController extends GetxController
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
     }
 
-    if (reinitializePlayer) {
-      if (canTryOfficialQuality && _shouldInitPlayer) {
-        unawaited(
-          plPlayerController.preparePlayer().catchError((
-            Object e,
-            StackTrace s,
-          ) {
-            Utils.reportError(e, s);
-          }),
-        );
-      }
+    if (prepareTrial &&
+        waitForNetwork &&
+        _isCurrentPlayInfoLoad(playInfoLoad) &&
+        generation == _qualityGen) {
       _prefetchPresetTrial(isWiFi: netIsWiFi);
     }
 
