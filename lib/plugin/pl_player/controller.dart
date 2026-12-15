@@ -865,12 +865,45 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  /// 「全屏时禁止上下翻转」：忽略 180° 翻转。
+  ///
+  /// 躺着看视频时手机接近竖直，重力方向容易在左右横屏之间跳动，
+  /// 跟随重力会把画面转过来。这里只放行竖屏与横屏之间的切换。
+  bool _shouldIgnoreUpsideDown(
+    DeviceOrientation next,
+    DeviceOrientation? previous,
+  ) {
+    if (!Pref.blockUpsideDownRotation) {
+      return false;
+    }
+    if (!isFullScreen.value) {
+      return false;
+    }
+    if (previous == null || previous == next) {
+      return false;
+    }
+    // 竖屏上下颠倒
+    if (next == .portraitDown && previous == .portraitUp) {
+      return true;
+    }
+    // 横屏左右颠倒
+    const landscapes = {
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    };
+    return landscapes.contains(next) && landscapes.contains(previous);
+  }
+
   void _stopOrientationListener() {
     _orientationListener?.cancel();
     _orientationListener = null;
   }
 
   void _onOrientationChanged(OrientationParams param) {
+    final previous = _orientation;
+    if (_shouldIgnoreUpsideDown(param.orientation, previous)) {
+      return;
+    }
     _orientation = param.orientation;
     if (editingFullscreenLayout) {
       _pendingLayoutOrientation = param;

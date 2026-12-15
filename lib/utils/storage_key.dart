@@ -218,6 +218,7 @@ abstract final class SettingBoxKey {
       showFsLockBtn = 'showFsLockBtn',
       showFsLockBtnRight = 'showFsLockBtnRight',
       lockFsRotation = 'lockFsRotation',
+      blockUpsideDownRotation = 'blockUpsideDownRotation',
       silentDownImg = 'silentDownImg',
       showMemberShop = 'showMemberShop',
       enablePlayAll = 'enablePlayAll',

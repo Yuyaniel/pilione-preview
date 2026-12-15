@@ -710,8 +710,8 @@ class HeaderControlState extends State<HeaderControl>
             avatar: NetworkImgLayer(
               type: ImageType.avatar,
               src: owner?.face,
-              width: 24,
-              height: 24,
+              width: _authorAvatarSize,
+              height: _authorAvatarSize,
             ),
             name: name,
             followed: followed,
@@ -2201,6 +2201,7 @@ class HeaderControlState extends State<HeaderControl>
 
   static const btnWidth = 42.0;
   static const btnHeight = 34.0;
+  static const _authorAvatarSize = 24.0;
   static const btnStyle = ButtonStyle(padding: WidgetStatePropertyAll(.zero));
 
   @override
@@ -2691,9 +2692,9 @@ class HeaderControlState extends State<HeaderControl>
                 if (showAuthor)
                   Expanded(
                     child: _buildAuthorRow(
-                      // 与 PlayerBar 里 title 的起点对齐：返回按钮 42，
-                      // 横屏全屏还有返回主页 42。
-                      leftInset: isPortrait ? btnWidth : btnWidth * 2,
+                      // 头像中心与第二个 42dp 按钮（返回主页）中心对齐。
+                      leftInset: btnWidth +
+                          (btnWidth - _authorAvatarSize) / 2,
                       // 人数行是溢出绘制的、占不到 PlayerBar 的高度，
                       // 这里补上间距免得压字。
                       afterOnlineLine: showOnline || showDmCount,

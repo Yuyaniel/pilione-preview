@@ -345,7 +345,10 @@ abstract final class UserHttp {
             .toList(),
       );
     } else {
-      return const Error(null);
+      return Error(
+        res.data['message'],
+        code: res.data['code'] ?? res.statusCode,
+      );
     }
   }
 

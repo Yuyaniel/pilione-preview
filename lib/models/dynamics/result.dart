@@ -54,10 +54,17 @@ class DynamicsDataModel {
     Map<String, dynamic> json, {
     DynamicsTabType type = DynamicsTabType.all,
     Set<int>? tempBannedList,
+    bool applyFilters = true,
   }) {
     hasMore = json['has_more'];
+    offset = json['offset'];
+    total = safeToInt(json['total']);
 
     List? list = json['items'] as List?;
+    if (!applyFilters) {
+      items = list?.map((e) => DynamicItemModel.fromJson(e)).toList();
+      return;
+    }
     if (list != null && list.isNotEmpty) {
       items = <DynamicItemModel>[];
       late final filterBan =
@@ -121,9 +128,6 @@ class DynamicsDataModel {
         loadNext = hasMore;
       }
     }
-
-    offset = json['offset'];
-    total = safeToInt(json['total']);
   }
 }
 

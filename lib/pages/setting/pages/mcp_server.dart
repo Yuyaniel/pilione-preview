@@ -352,8 +352,8 @@ class _McpServerPageState extends State<McpServerPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Text(
-              'list_following（可按 tag_id 过滤）· list_follow_groups\n'
-              'get_following_groups · list_remarks\n'
+              'list_following（可按 tag_id 过滤）· get_up_dynamic_videos\n'
+              'list_follow_groups · get_following_groups · list_remarks\n'
               'set_remark · set_remarks\n'
               'create_follow_group · delete_follow_group · add_follow_group_members\n'
               'plan_move · apply_move\n'

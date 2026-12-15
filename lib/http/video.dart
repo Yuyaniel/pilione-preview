@@ -499,7 +499,10 @@ abstract final class VideoHttp {
     if (res.data['code'] == 0) {
       return Success(VideoDetailData.fromJson(res.data['data']));
     } else {
-      return Error(res.data['message']);
+      return Error(
+        res.data['message'],
+        code: res.data['code'] ?? res.statusCode,
+      );
     }
   }
 

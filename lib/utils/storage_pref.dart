@@ -1754,6 +1754,9 @@ abstract final class Pref {
   static bool get lockFsRotation =>
       _setting.get(SettingBoxKey.lockFsRotation, defaultValue: false);
 
+  static bool get blockUpsideDownRotation =>
+      _setting.get(SettingBoxKey.blockUpsideDownRotation, defaultValue: false);
+
   static bool get silentDownImg =>
       _setting.get(SettingBoxKey.silentDownImg, defaultValue: false);
 

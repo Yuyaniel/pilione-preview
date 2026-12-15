@@ -96,6 +96,14 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.lockFsRotation,
     defaultVal: false,
   ),
+  if (PlatformUtils.isMobile)
+    const SwitchModel(
+      title: '全屏时禁止上下翻转',
+      subtitle: '躺着看视频时忽略画面上下颠倒，只保留竖屏与横屏之间的切换',
+      leading: Icon(Icons.screen_rotation_alt_outlined),
+      setKey: SettingBoxKey.blockUpsideDownRotation,
+      defaultVal: false,
+    ),
   SwitchModel(
     title: '锁定按钮显示在右侧',
     subtitle: Pref.hasFullscreenLayout

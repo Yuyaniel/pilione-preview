@@ -15,6 +15,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 class VideoDetailData {
   String? bvid;
   int? aid;
+  int? tid;
+  String? tname;
   int? videos;
   int? copyright;
   String? pic;
@@ -67,6 +69,8 @@ class VideoDetailData {
   VideoDetailData({
     this.bvid,
     this.aid,
+    this.tid,
+    this.tname,
     this.videos,
     this.copyright,
     this.pic,
@@ -94,6 +98,8 @@ class VideoDetailData {
       VideoDetailData(
         bvid: json['bvid'] as String?,
         aid: json['aid'] as int?,
+        tid: json['tid'] as int?,
+        tname: json['tname'] as String?,
         videos: json['videos'] as int?,
         copyright: json['copyright'] as int?,
         pic: json['pic'] as String?,
