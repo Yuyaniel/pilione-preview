@@ -1198,6 +1198,8 @@ class VideoDetailController extends GetxController
     bool? autoplay,
     bool autoFullScreenFlag = false,
     bool verifyPlayback = false,
+    Duration verifyTimeout = const Duration(seconds: 15),
+    Duration? verifyTotalTimeout,
     bool Function()? isCancelled,
   }) async {
     // 如果播放器单例已被外部销毁（例如在二级页面关闭了小窗），重新获取一个新实例
@@ -1242,6 +1244,8 @@ class VideoDetailController extends GetxController
       autoFullScreenFlag: autoFullScreenFlag,
       rotate: _rotate,
       verifyPlayback: verifyPlayback,
+      verifyTimeout: verifyTimeout,
+      verifyTotalTimeout: verifyTotalTimeout,
       isCancelled: isCancelled,
     );
     if (isCancelled?.call() ?? false) return;
@@ -1344,7 +1348,13 @@ class VideoDetailController extends GetxController
   bool _applyingOfficialTrialPreset = false;
   int _officialTrialPresetRevision = 0;
   _OfficialTrialPrefetch? _officialTrialPrefetch;
-  static const _trialFirstOpenWait = Duration(milliseconds: 1200);
+
+  /// 首帧最多为云端播放进度额外等待的时间；超时直接用 playurl 自带进度起播。
+  static const _historyStartupWait = Duration(milliseconds: 300);
+
+  /// 试用流媒体就绪校验预算：单源与全部备用源总计分别设上限，避免长时间无画面。
+  static const _trialVerifyTimeout = Duration(seconds: 4);
+  static const _trialVerifyTotalTimeout = Duration(seconds: 6);
 
   /// Keep the normal tier catalogue after a trial response replaces [data].
   PlayUrlModel get qualityMenuData => _officialQualityData ?? data;
@@ -1578,13 +1588,17 @@ class VideoDetailController extends GetxController
     );
   }
 
-  /// 首帧等待预算从预取发起时计算，超时仍可复用同一次请求。
+  /// 只消费普通 playurl 返回时已经就绪的试用预取，不在首帧路径上等待试用请求。
+  /// 未就绪的预取会留给 [_applyOfficialTrialPreset] 在普通源起播后复用，
+  /// 避免试用接口偶发变慢时把等待时间叠加到视频加载上。
   Future<bool> _initPrefetchedOfficialTrial({
     required bool? isWiFi,
     required bool autoFullScreenFlag,
   }) async {
     final prefetch = _officialTrialPrefetch;
+    final result = prefetch?.request.ready;
     if (prefetch == null ||
+        result == null ||
         prefetch.request.isFailed ||
         isWiFi == null ||
         !prefetch.isCurrent() ||
@@ -1596,13 +1610,6 @@ class VideoDetailController extends GetxController
       fullScreen: _startsFullScreen(autoFullScreenFlag),
     );
     if (quality == null || !isOfficialTrialQuality(quality)) return false;
-    var result = prefetch.request.ready;
-    if (result == null) {
-      result = await prefetch.request.readyWithin(_trialFirstOpenWait);
-      if (result == null || !prefetch.isCurrent() || !_shouldInitPlayer) {
-        return false;
-      }
-    }
     final target = OfficialTrialQuality.trialTarget(
       requested: quality,
       available: result.playUrl.dash?.video?.map((v) => v.id) ?? const [],
@@ -1656,6 +1663,8 @@ class VideoDetailController extends GetxController
       await playerInit(
         autoFullScreenFlag: autoFullScreenFlag && _autoPlay.value,
         verifyPlayback: true,
+        verifyTimeout: _trialVerifyTimeout,
+        verifyTotalTimeout: _trialVerifyTotalTimeout,
         isCancelled: () => !prefetch.isCurrent(),
       );
     } catch (_) {
@@ -1685,7 +1694,6 @@ class VideoDetailController extends GetxController
         await playerInit(
           autoplay: ctrl.playbackRequested,
           autoFullScreenFlag: autoFullScreenFlag && ctrl.playbackRequested,
-          verifyPlayback: true,
           isCancelled: () => !prefetch.isCurrent(),
         );
       } catch (_) {
@@ -1829,6 +1837,8 @@ class VideoDetailController extends GetxController
           seekTo: position,
           play: wasPlaying,
           verifyPlayback: true,
+          verifyTimeout: _trialVerifyTimeout,
+          verifyTotalTimeout: _trialVerifyTotalTimeout,
           isCancelled: () => !isCurrent(),
         );
         if (!isCurrent()) return;
@@ -1866,6 +1876,8 @@ class VideoDetailController extends GetxController
             seekTo: position,
             play: ctrl.playbackRequested,
             verifyPlayback: true,
+            verifyTimeout: _trialVerifyTimeout,
+            verifyTotalTimeout: _trialVerifyTotalTimeout,
             isCancelled: () => !isCurrent(),
           );
         } catch (_) {
@@ -2728,7 +2740,7 @@ class VideoDetailController extends GetxController
             playedTime == null &&
             plPlayerController.enableHeart &&
             playInfoLoad.account.isLogin) {
-          history = (await playInfoLoad.result).dataOrNull;
+          history = await _historyWithin(playInfoLoad);
         }
         if (!_isCurrentPlayInfoLoad(playInfoLoad) ||
             generation != _qualityGen) {
@@ -3239,6 +3251,19 @@ class VideoDetailController extends GetxController
       bvid == load.bvid &&
       cid.value == load.cid &&
       identical(Accounts.heartbeat, load.account);
+
+  /// 播放进度只给首帧一个很短等待窗口；慢响应直接放弃并用 playurl 自带进度兜底。
+  Future<PlayInfoData?> _historyWithin(_PlayInfoLoad load) async {
+    try {
+      final state = await load.result.timeout(
+        _historyStartupWait,
+        onTimeout: () => const Error('播放信息读取超时'),
+      );
+      return state.dataOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Duration _resolvePlayUrlStartTime({
     required int lastPlayTime,

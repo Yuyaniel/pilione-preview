@@ -1387,6 +1387,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     bool autoFullScreenFlag = false,
     int? rotate,
     bool verifyPlayback = false,
+    Duration verifyTimeout = const Duration(seconds: 15),
+    Duration? verifyTotalTimeout,
     bool Function()? isCancelled,
   }) async {
     final generation = ++_sourceGeneration;
@@ -1469,7 +1471,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       if (verifyPlayback) {
         await PlaybackStartup.openWithBackups<DataSource>(
           initial: dataSource,
-          open: (source) async {
+          open: (source, timeout) async {
             this.dataSource = source;
             await _createVideoController(
               source,
@@ -1477,12 +1479,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               volume,
               rotate,
               verifyPlayback: true,
+              verifyTimeout: timeout,
               isCancelled: cancelled,
             );
           },
           nextBackup: (source) =>
               source is NetworkSource ? source.nextBackup : null,
           isCancelled: cancelled,
+          attemptTimeout: verifyTimeout,
+          totalTimeout: verifyTotalTimeout,
         );
         if (cancelled()) return;
       } else {
@@ -1707,6 +1712,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     int? rotate, {
     bool Function()? isCancelled,
     bool verifyPlayback = false,
+    Duration verifyTimeout = const Duration(seconds: 15),
   }) async {
     if (isCancelled?.call() ?? false) return;
     currentVolume.value = volume;
@@ -1789,6 +1795,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           needsVideo: !onlyPlayAudio.value || dataSource.audioSource == null,
           needsAudio: dataSource.audioSource?.isNotEmpty == true,
           isCancelled: cancelled,
+          timeout: verifyTimeout,
         );
       } else {
         await open();
@@ -1868,6 +1875,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     bool? play,
     bool prefetch = false,
     bool verifyPlayback = false,
+    Duration verifyTimeout = const Duration(seconds: 15),
+    Duration? verifyTotalTimeout,
     bool Function()? isCancelled,
   }) async {
     if (isCancelled?.call() ?? false) return false;
@@ -1890,13 +1899,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       var seamless = false;
       final opened = await PlaybackStartup.openWithBackups<DataSource>(
         initial: dataSource,
-        open: (candidate) async {
+        open: (candidate, timeout) async {
           seamless = await _swapSource(
             candidate,
             seekTo: seekTo,
             play: play,
             prefetch: prefetch && !verifyPlayback,
             waitForReady: verifyPlayback,
+            verifyTimeout: timeout,
             isCancelled: cancelled,
           );
         },
@@ -1904,6 +1914,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             ? source.nextBackup
             : null,
         isCancelled: cancelled,
+        attemptTimeout: verifyTimeout,
+        totalTimeout: verifyTotalTimeout,
       );
       if (opened != null) dataStatus.value = .loaded;
       return opened != null && seamless;
@@ -1927,6 +1939,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     bool? play,
     bool prefetch = false,
     bool waitForReady = false,
+    Duration verifyTimeout = const Duration(seconds: 15),
     // 预读窗口内页面是否被切集 / 改画质 / 关闭接管
     bool Function()? isCancelled,
   }) async {
@@ -2091,6 +2104,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           needsVideo: !onlyPlayAudio.value || dataSource.audioSource == null,
           needsAudio: dataSource.audioSource?.isNotEmpty == true,
           isCancelled: cancelled,
+          timeout: verifyTimeout,
         );
         if (!loaded || cancelled()) return false;
       } else {

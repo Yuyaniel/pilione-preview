@@ -15,14 +15,25 @@ abstract final class PlaybackStartup {
   /// supplied position/play intent. Cancellation never opens another source.
   static Future<T?> openWithBackups<T extends Object>({
     required T initial,
-    required Future<void> Function(T source) open,
+    required Future<void> Function(T source, Duration timeout) open,
     required T? Function(T source) nextBackup,
     required bool Function() isCancelled,
+    Duration? totalTimeout,
+    Duration attemptTimeout = const Duration(seconds: 15),
   }) async {
+    final stopwatch = totalTimeout == null ? null : (Stopwatch()..start());
     var candidate = initial;
     while (!isCancelled()) {
+      var timeout = attemptTimeout;
+      if (totalTimeout != null && stopwatch != null) {
+        final remaining = totalTimeout - stopwatch.elapsed;
+        if (remaining <= Duration.zero) {
+          throw const PlaybackStartupException('媒体加载超时');
+        }
+        if (remaining < timeout) timeout = remaining;
+      }
       try {
-        await open(candidate);
+        await open(candidate, timeout);
         return isCancelled() ? null : candidate;
       } on PlaybackStartupException {
         if (isCancelled()) return null;

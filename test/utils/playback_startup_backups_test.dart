@@ -18,7 +18,7 @@ void main() {
     final opened = <NetworkSource>[];
     final result = await PlaybackStartup.openWithBackups(
       initial: initial,
-      open: (source) async => opened.add(source),
+      open: (source, _) async => opened.add(source),
       nextBackup: (source) => source.nextBackup,
       isCancelled: () => false,
     );
@@ -36,7 +36,7 @@ void main() {
       const seek = Duration(seconds: 26);
       final result = await PlaybackStartup.openWithBackups(
         initial: source(),
-        open: (source) async {
+        open: (source, _) async {
           opened.add(source);
           positions.add(seek);
           playback.add(wantsPlayback);
@@ -67,7 +67,7 @@ void main() {
     final opened = <NetworkSource>[];
     final result = await PlaybackStartup.openWithBackups(
       initial: source(),
-      open: (source) async => opened.add(source),
+      open: (source, _) async => opened.add(source),
       nextBackup: (source) => source.nextBackup,
       isCancelled: () => true,
     );
@@ -80,7 +80,7 @@ void main() {
     var calls = 0;
     final result = await PlaybackStartup.openWithBackups(
       initial: source(),
-      open: (source) {
+      open: (source, _) {
         calls++;
         cancelled = true;
         throw const PlaybackStartupException('late media failure');
@@ -99,7 +99,7 @@ void main() {
       var cancelled = false;
       final pending = PlaybackStartup.openWithBackups(
         initial: source(),
-        open: (source) => gate.future,
+        open: (source, _) => gate.future,
         nextBackup: (source) => source.nextBackup,
         isCancelled: () => cancelled,
       );
@@ -117,7 +117,7 @@ void main() {
       await expectLater(
         PlaybackStartup.openWithBackups(
           initial: source(),
-          open: (source) {
+          open: (source, _) {
             calls++;
             throw error;
           },
@@ -136,7 +136,7 @@ void main() {
     await expectLater(
       PlaybackStartup.openWithBackups(
         initial: source(),
-        open: (source) {
+        open: (source, _) {
           calls++;
           throw error;
         },
@@ -146,5 +146,46 @@ void main() {
       throwsA(same(error)),
     );
     expect(calls, 1);
+  });
+
+  test('attempt timeout is capped by the remaining total budget', () async {
+    final timeouts = <Duration>[];
+    await expectLater(
+      PlaybackStartup.openWithBackups(
+        initial: source(),
+        open: (source, timeout) {
+          timeouts.add(timeout);
+          throw const PlaybackStartupException('media failed');
+        },
+        nextBackup: (source) => source.nextBackup,
+        isCancelled: () => false,
+        attemptTimeout: const Duration(seconds: 4),
+        totalTimeout: const Duration(seconds: 6),
+      ),
+      throwsA(isA<PlaybackStartupException>()),
+    );
+    expect(timeouts.length, 2);
+    expect(timeouts.first, const Duration(seconds: 4));
+    expect(timeouts.last, lessThanOrEqualTo(const Duration(seconds: 2)));
+  });
+
+  test('exhausted total budget stops opening further backups', () async {
+    final opened = <NetworkSource>[];
+    await expectLater(
+      PlaybackStartup.openWithBackups(
+        initial: source(),
+        open: (source, timeout) async {
+          opened.add(source);
+          await Future<void>.delayed(const Duration(milliseconds: 35));
+          throw const PlaybackStartupException('media failed');
+        },
+        nextBackup: (source) => source.nextBackup,
+        isCancelled: () => false,
+        attemptTimeout: const Duration(seconds: 1),
+        totalTimeout: const Duration(milliseconds: 20),
+      ),
+      throwsA(isA<PlaybackStartupException>()),
+    );
+    expect(opened.length, 1);
   });
 }
