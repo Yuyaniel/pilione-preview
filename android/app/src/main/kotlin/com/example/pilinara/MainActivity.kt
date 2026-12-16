@@ -1,6 +1,7 @@
 package com.example.pilinara
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,11 @@ class MainActivity : AudioServiceActivity() {
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "Pilione")
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
+                // 横屏适配下忽略系统“自动旋转”开关，主页等普通页面随重力自由翻转
+                "setFullSensorOrientation" -> {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

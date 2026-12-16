@@ -217,7 +217,7 @@ abstract final class SettingBoxKey {
       showFsScreenshotBtn = 'showFsScreenshotBtn',
       showFsLockBtn = 'showFsLockBtn',
       showFsLockBtnRight = 'showFsLockBtnRight',
-      lockFsRotation = 'lockFsRotation',
+      disablePageLeftRightFlip = 'disablePageLeftRightFlip',
       blockUpsideDownRotation = 'blockUpsideDownRotation',
       silentDownImg = 'silentDownImg',
       showMemberShop = 'showMemberShop',

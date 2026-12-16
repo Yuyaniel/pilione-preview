@@ -1751,8 +1751,11 @@ abstract final class Pref {
   static bool get showFsLockBtnRight =>
       _setting.get(SettingBoxKey.showFsLockBtnRight, defaultValue: false);
 
-  static bool get lockFsRotation =>
-      _setting.get(SettingBoxKey.lockFsRotation, defaultValue: false);
+  /// 禁止主页与普通页面左右翻转（仅 Android 且开启横屏适配时生效）
+  static bool get disablePageLeftRightFlip => _setting.get(
+    SettingBoxKey.disablePageLeftRightFlip,
+    defaultValue: false,
+  );
 
   static bool get blockUpsideDownRotation =>
       _setting.get(SettingBoxKey.blockUpsideDownRotation, defaultValue: false);

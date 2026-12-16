@@ -15,6 +15,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/bottom_progress_behavior.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
@@ -89,13 +90,19 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.showFsLockBtn,
     defaultVal: true,
   ),
-  const SwitchModel(
-    title: '锁定后禁止重力感应旋转',
-    subtitle: '全屏锁定后不再随设备方向翻转（仅横屏视频生效）',
-    leading: Icon(Icons.screen_lock_rotation),
-    setKey: SettingBoxKey.lockFsRotation,
-    defaultVal: false,
-  ),
+  if (Platform.isAndroid)
+    SwitchModel(
+      title: '禁止页面左右翻转',
+      subtitle:
+          '关闭：主页等普通页面随重力左右翻转（需开启“横屏适配”，不依赖系统自动旋转）\n'
+          '开启：普通页面固定竖屏；视频全屏方向仍由全屏设置控制',
+      leading: const Icon(Icons.screen_lock_rotation),
+      setKey: SettingBoxKey.disablePageLeftRightFlip,
+      defaultVal: false,
+      onChanged: (_) {
+        if (Pref.horizontalScreen) fullMode();
+      },
+    ),
   if (PlatformUtils.isMobile)
     const SwitchModel(
       title: '全屏时禁止上下翻转',

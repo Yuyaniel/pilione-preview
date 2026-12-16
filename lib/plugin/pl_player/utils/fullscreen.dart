@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlay, DeviceOrientation;
 
@@ -50,10 +52,29 @@ Future<void>? landscapeRightMode() {
 }
 
 Future<void>? fullMode() {
-  return _setPreferredOrientations(
-    const [.portraitUp, .portraitDown, .landscapeLeft, .landscapeRight],
-  );
+  // 横屏适配开启时，普通页面默认跟随重力自由翻转；
+  // Android 用原生 FULL_SENSOR 绕过系统“自动旋转”开关的锁定。
+  if (Platform.isAndroid && Pref.horizontalScreen) {
+    if (Pref.disablePageLeftRightFlip) {
+      return portraitUpMode();
+    }
+    if (_lastOrientation == _allOrientations) {
+      return null;
+    }
+    _lastOrientation = _allOrientations;
+    return Utils.channel
+        .invokeMethod<void>('setFullSensorOrientation')
+        .then<void>((_) {}, onError: (_) {});
+  }
+  return _setPreferredOrientations(_allOrientations);
 }
+
+const _allOrientations = [
+  DeviceOrientation.portraitUp,
+  DeviceOrientation.portraitDown,
+  DeviceOrientation.landscapeLeft,
+  DeviceOrientation.landscapeRight,
+];
 
 bool _showSystemBar = true;
 bool get showSystemBar_ => _showSystemBar;
