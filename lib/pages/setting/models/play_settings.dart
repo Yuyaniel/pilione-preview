@@ -95,7 +95,7 @@ List<SettingsModel> get playSettings => [
       title: '禁止页面左右翻转',
       subtitle:
           '关闭：主页等普通页面随重力左右翻转（需开启“横屏适配”，不依赖系统自动旋转）\n'
-          '开启：普通页面固定竖屏；视频全屏方向仍由全屏设置控制',
+          '开启：普通页面锁定在切换时的方向不再翻转；视频全屏方向仍由全屏设置控制',
       leading: const Icon(Icons.screen_lock_rotation),
       setKey: SettingBoxKey.disablePageLeftRightFlip,
       defaultVal: false,
