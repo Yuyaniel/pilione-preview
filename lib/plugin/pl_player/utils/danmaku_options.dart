@@ -28,10 +28,13 @@ abstract final class DanmakuOptions {
   static double areaFromRows(double fontSize, [double? height]) {
     final canvas = (height != null && height > 0) ? height : canvasHeight;
     if (danmakuRows <= 0 || canvas <= 0) return danmakuShowArea;
-    return (danmakuRows * fontSize * danmakuLineHeight / canvas).clamp(
-      0.05,
-      1.0,
-    );
+    // canvas_danmaku 用 `(画布高 * area) ~/ 行高`（double ~/ 向下取整）算轨道数。
+    // area 是除完再乘回去的浮点值，可能比 rows * 行高 小几个 ulp，
+    // 例如 2 行被截成 1.9999999999999998，向下取整后就只剩 1 行。
+    // 这里补一个远小于一行高的余量，保证换算回轨道数时不掉档。
+    final rowHeight = fontSize * danmakuLineHeight;
+    final safeRowsHeight = danmakuRows * rowHeight + rowHeight * 1e-3;
+    return (safeRowsHeight / canvas).clamp(0.05, 1.0);
   }
   static double danmakuDuration = Pref.danmakuDuration;
   static double danmakuStaticDuration = Pref.danmakuStaticDuration;
