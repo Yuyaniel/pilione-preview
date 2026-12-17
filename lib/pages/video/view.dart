@@ -2151,7 +2151,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                           playerController: plPlayerController!,
                           isFullScreen: plPlayerController!.isFullScreen.value,
                           isFileSource: videoDetailController.isFileSource,
-                          size: Size(width, height),
+                          // PLVideoPlayer 给弹幕层留了 4px 顶部偏移，行数换算
+                          // 必须使用偏移后的实际画布高度，否则轨道数会向下少一行。
+                          size: Size(width, height - 4),
                         ),
                       ),
                 showEpisodes: showEpisodes,
