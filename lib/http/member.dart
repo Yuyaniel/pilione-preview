@@ -548,7 +548,7 @@ abstract final class MemberHttp {
     if (res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return _error(res);
     }
   }
 
@@ -576,9 +576,12 @@ abstract final class MemberHttp {
   }
 
   // 移动到指定分组
+  // B 站接口参数为 beforeTagids / afterTagids，均用英文逗号分隔；
+  // 0 表示默认分组，-10 表示特别关注。
   static Future<LoadingState<void>> moveUsers(
     String fids,
-    String tagids,
+    String beforeTagids,
+    String afterTagids,
   ) async {
     final res = await Request().post(
       Api.moveUsers,
@@ -588,7 +591,8 @@ abstract final class MemberHttp {
       },
       data: {
         'fids': fids,
-        'tagids': tagids,
+        'beforeTagids': beforeTagids,
+        'afterTagids': afterTagids,
         'csrf': Accounts.main.csrf,
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
@@ -716,7 +720,7 @@ abstract final class MemberHttp {
     );
     if (res.data['code'] == 0) {
       final data = res.data['data'];
-      return Success(data is Map ? _relationTagIds(data['tag']) : const []);
+      return Success(data is Map ? _relationTagsOf(data) : const []);
     } else {
       return _error(res);
     }
@@ -742,7 +746,7 @@ abstract final class MemberHttp {
         for (final entry in data.entries) {
           final mid = int.tryParse(entry.key.toString());
           if (mid != null && entry.value is Map) {
-            map[mid] = _relationTagIds((entry.value as Map)['tag']);
+            map[mid] = _relationTagsOf(entry.value as Map);
           }
         }
         if (map.isNotEmpty) {
@@ -753,6 +757,14 @@ abstract final class MemberHttp {
     } else {
       return _error(res);
     }
+  }
+
+  static List<int> _relationTagsOf(Map data) {
+    final tags = _relationTagIds(data['tag']).toList();
+    if (data['special'] == 1 && !tags.contains(-10)) {
+      tags.add(-10);
+    }
+    return tags;
   }
 
   static List<int> _relationTagIds(dynamic tag) {

@@ -9,7 +9,12 @@ class McpRpc {
     required this.serverName,
     required this.serverVersion,
     this.instructions,
+    this.onToolCall,
   }) : _tools = {for (final tool in tools) tool.name: tool};
+
+  /// 每次工具调用结束后回调，用于记录调用日志与统计
+  final void Function(String tool, bool ok, String? error, int durationMs)?
+  onToolCall;
 
   static const List<String> supportedProtocolVersions = [
     '2024-11-05',
@@ -29,6 +34,9 @@ class McpRpc {
   /// 处理单条或批量消息。全部是通知时返回 null（HTTP 应回 202）。
   Future<Object?> handle(dynamic payload) async {
     if (payload is List) {
+      if (payload.isEmpty) {
+        return _error(null, -32600, 'Invalid Request');
+      }
       final responses = <Map<String, Object?>>[];
       for (final item in payload) {
         final response = await _handleMessage(item);
@@ -125,8 +133,10 @@ class McpRpc {
     } else {
       return _error(id, -32602, 'Invalid params: arguments');
     }
+    final stopwatch = Stopwatch()..start();
     try {
       final result = await tool.handler(args);
+      onToolCall?.call(name, true, null, stopwatch.elapsedMilliseconds);
       final text = result is String ? result : jsonEncode(result);
       return _result(id, {
         'content': [
@@ -136,6 +146,12 @@ class McpRpc {
         'isError': false,
       });
     } on McpToolException catch (e) {
+      onToolCall?.call(
+        name,
+        false,
+        '${e.code}: ${e.message}',
+        stopwatch.elapsedMilliseconds,
+      );
       return _result(id, {
         'content': [
           {'type': 'text', 'text': jsonEncode(e.toJson())},
@@ -143,6 +159,7 @@ class McpRpc {
         'isError': true,
       });
     } catch (e) {
+      onToolCall?.call(name, false, '$e', stopwatch.elapsedMilliseconds);
       return _result(id, {
         'content': [
           {

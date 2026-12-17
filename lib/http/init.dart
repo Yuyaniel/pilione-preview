@@ -289,7 +289,7 @@ class Request {
     } on DioException catch (e) {
       return Response(
         data: {
-          'message': await AccountManager.dioError(e),
+          'message': await _dioErrorMessage(e),
         }, // 将自定义 Map 数据赋值给 Response 的 data 属性
         statusCode: e.response?.statusCode ?? -1,
         requestOptions: e.requestOptions,
@@ -320,7 +320,7 @@ class Request {
       AccountManager.toast(e);
       return Response(
         data: {
-          'message': await AccountManager.dioError(e),
+          'message': await _dioErrorMessage(e),
         }, // 将自定义 Map 数据赋值给 Response 的 data 属性
         statusCode: e.response?.statusCode ?? -1,
         requestOptions: e.requestOptions,
@@ -346,7 +346,7 @@ class Request {
     } on DioException catch (e) {
       return Response(
         data: {
-          'message': await AccountManager.dioError(e),
+          'message': await _dioErrorMessage(e),
         }, // 将自定义 Map 数据赋值给 Response 的 data 属性
         statusCode: e.response?.statusCode ?? -1,
         requestOptions: e.requestOptions,
@@ -377,12 +377,28 @@ class Request {
       // if (kDebugMode) debugPrint('downloadFile error: $e');
       return Response(
         data: {
-          'message': await AccountManager.dioError(e),
+          'message': await _dioErrorMessage(e),
         },
         statusCode: e.response?.statusCode ?? -1,
         requestOptions: e.requestOptions,
       );
     }
+  }
+
+  static Future<String> _dioErrorMessage(DioException e) async {
+    final message = await AccountManager.dioError(e);
+    final raw = (e.error?.toString() ?? e.message ?? '').trim();
+    final uri = e.requestOptions.uri;
+    final target = '${uri.host}${uri.path}';
+    final buffer = StringBuffer(message);
+    if (target.isNotEmpty) {
+      buffer.write(' [$target]');
+    }
+    if (raw.isNotEmpty) {
+      final detail = raw.length > 200 ? '${raw.substring(0, 200)}…' : raw;
+      buffer.write(' (${e.type.name}: $detail)');
+    }
+    return buffer.toString();
   }
 
   static List<int> responseBytesDecoder(

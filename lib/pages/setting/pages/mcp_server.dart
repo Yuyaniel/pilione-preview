@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/services/mcp/mcp_server.dart';
+import 'package:PiliPlus/services/mcp/mcp_tools.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -33,7 +34,25 @@ class _McpServerPageState extends State<McpServerPage> {
     if (_enabled && !McpServer.instance.isRunning) {
       _start(silent: true);
     }
+    McpServer.instance.recentCalls.addListener(_onCallsChanged);
   }
+
+  @override
+  void dispose() {
+    McpServer.instance.recentCalls.removeListener(_onCallsChanged);
+    super.dispose();
+  }
+
+  void _onCallsChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  static String _formatTime(DateTime time) =>
+      '${time.hour.toString().padLeft(2, '0')}:'
+      '${time.minute.toString().padLeft(2, '0')}:'
+      '${time.second.toString().padLeft(2, '0')}';
 
   Future<void> _start({bool silent = false}) async {
     if (_busy) {
@@ -235,6 +254,11 @@ class _McpServerPageState extends State<McpServerPage> {
       color: theme.colorScheme.outline.withValues(alpha: 0.1),
     );
     final running = McpServer.instance.isRunning;
+    final records = McpServer.instance.recentCalls.value;
+    final toolLines = [
+      for (final tool in buildMcpTools())
+        '${tool.name}（${tool.title}${tool.destructive ? '，会改账号' : ''}）',
+    ].join('\n');
     final String status;
     Color? statusColor;
     if (_busy || McpServer.instance.isStarting) {
@@ -347,17 +371,59 @@ class _McpServerPageState extends State<McpServerPage> {
           divider,
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 16, 14, 6),
+            child: Text('调用统计', style: theme.textTheme.titleSmall),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Text(
+              '总计 ${McpServer.instance.callCount} 次，失败 '
+              '${McpServer.instance.failedCallCount} 次',
+              style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+            child: records.isEmpty
+                ? Text(
+                    '暂无调用记录',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.outline,
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final record in records.reversed.take(10))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '${_formatTime(record.time)} ${record.tool} '
+                            '${record.ok ? '成功' : '失败'} '
+                            '${record.durationMs}ms'
+                            '${record.ok ? '' : ' · ${record.error ?? ''}'}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: record.ok
+                                  ? theme.colorScheme.outline
+                                  : theme.colorScheme.error,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          divider,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 6),
             child: Text('可用工具', style: theme.textTheme.titleSmall),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Text(
-              'list_following（可按 tag_id 过滤）· get_up_dynamic_videos\n'
-              'list_follow_groups · get_following_groups · list_remarks\n'
-              'set_remark · set_remarks\n'
-              'create_follow_group · delete_follow_group · add_follow_group_members\n'
-              'plan_move · apply_move\n'
-              'follow_user · unfollow_user（需 confirm: true）',
+              toolLines,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.7,

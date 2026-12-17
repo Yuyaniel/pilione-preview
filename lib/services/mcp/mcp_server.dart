@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/services/mcp/mcp_rpc.dart';
@@ -9,6 +10,24 @@ import 'package:PiliPlus/services/mcp/mcp_tools.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
+/// 一次工具调用的记录，供设置页展示
+class McpCallRecord {
+  const McpCallRecord({
+    required this.tool,
+    required this.ok,
+    required this.time,
+    required this.durationMs,
+    this.error,
+  });
+
+  final String tool;
+  final bool ok;
+  final DateTime time;
+  final int durationMs;
+  final String? error;
+}
 
 /// 供外部 agent 连接的本地 MCP 服务。
 ///
@@ -27,13 +46,56 @@ class McpServer {
   HttpServer? _server;
   Future<String?>? _starting;
   String? _lastError;
+  final Completer<void> _requestReady = Completer<void>();
+
+  /// Request 初始化完成后调用；在此之前收到的 MCP 请求会先等待，避免启动竞态。
+  void markRequestReady() {
+    if (!_requestReady.isCompleted) {
+      _requestReady.complete();
+    }
+  }
+
+  static const int _maxCallRecords = 50;
+  final List<McpCallRecord> _callRecords = [];
+  int _callCount = 0;
+  int _failedCallCount = 0;
+
+  /// 最近调用记录（最新在后），设置页监听它刷新
+  final ValueNotifier<List<McpCallRecord>> recentCalls = ValueNotifier(
+    const [],
+  );
+
+  int get callCount => _callCount;
+
+  int get failedCallCount => _failedCallCount;
 
   late final McpRpc _rpc = McpRpc(
     tools: buildMcpTools(),
     serverName: 'pilione',
     serverVersion: BuildConfig.versionName,
     instructions: mcpInstructions,
+    onToolCall: _recordCall,
   );
+
+  void _recordCall(String tool, bool ok, String? error, int durationMs) {
+    _callCount++;
+    if (!ok) {
+      _failedCallCount++;
+    }
+    _callRecords.add(
+      McpCallRecord(
+        tool: tool,
+        ok: ok,
+        time: DateTime.now(),
+        durationMs: durationMs,
+        error: error,
+      ),
+    );
+    if (_callRecords.length > _maxCallRecords) {
+      _callRecords.removeAt(0);
+    }
+    recentCalls.value = List.unmodifiable(_callRecords);
+  }
 
   bool get isRunning => _server != null;
 
@@ -179,8 +241,16 @@ class McpServer {
         await response.close();
         return;
       }
-      final body = await utf8.decoder.bind(request).join();
-      if (body.length > _maxBodyBytes) {
+      final builder = BytesBuilder(copy: false);
+      var tooLarge = false;
+      await for (final chunk in request) {
+        if (builder.length + chunk.length > _maxBodyBytes) {
+          tooLarge = true;
+          break;
+        }
+        builder.add(chunk);
+      }
+      if (tooLarge) {
         response
           ..statusCode = HttpStatus.requestEntityTooLarge
           ..write('Request body too large');
@@ -189,7 +259,7 @@ class McpServer {
       }
       dynamic payload;
       try {
-        payload = jsonDecode(body);
+        payload = jsonDecode(utf8.decode(builder.takeBytes()));
       } on FormatException {
         await _writeJson(response, {
           'jsonrpc': '2.0',
@@ -198,6 +268,7 @@ class McpServer {
         });
         return;
       }
+      await _requestReady.future;
       final result = await _rpc.handle(payload);
       if (result == null) {
         response.statusCode = HttpStatus.accepted;

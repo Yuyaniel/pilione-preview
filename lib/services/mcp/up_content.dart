@@ -4,6 +4,7 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/services/mcp/mcp_tool.dart';
+import 'package:PiliPlus/services/mcp/video_zone.dart';
 
 /// 只读取原投稿，保留分页位置；视频详情按账号隔离做短时、限量缓存。
 class McpUpContent {
@@ -144,9 +145,12 @@ class McpUpContent {
     final Map<String, Object?> fields;
     if (field == 'partition') {
       final detail = await fetchDetail(bvid);
+      final tname = detail.tname?.trim();
       fields = {
         'partition_id': detail.tid,
-        'partition': detail.tname,
+        'partition': tname != null && tname.isNotEmpty
+            ? tname
+            : (videoZoneName(detail.tid) ?? ''),
       };
     } else {
       final tags = await fetchTags(bvid);

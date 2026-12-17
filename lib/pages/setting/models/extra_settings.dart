@@ -74,7 +74,7 @@ List<SettingsModel> get extraSettings => [
   ),
   NormalModel(
     title: 'MCP 服务',
-    subtitle: '让外部 agent 读写关注列表与本地备注',
+    subtitle: '让外部 agent 查询视频、历史、收藏并管理关注与备注',
     leading: const Icon(Icons.smart_toy_outlined),
     onTap: (context, setState) => Get.toNamed('/mcpServer'),
   ),

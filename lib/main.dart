@@ -231,6 +231,8 @@ void main() async {
     runApp(_StartupFailureApp(error: e));
     return;
   }
+  // MCP：存储就绪后尽早点监听，请求会等待 Request 初始化完成再处理，避免启动竞态。
+  unawaited(McpServer.instance.startIfEnabled());
   // 从这里到 runApp 之间的初始化任何一步抛错，runApp 都不会执行，
   // 表现就是「卡在第一屏进不去」且没有任何提示 —— 整段兜住，落到失败页。
   // 卡死也要有出路：启动期某个 await 永不返回时（网络请求没设超时、
@@ -288,11 +290,10 @@ Future<void> _bootstrap() async {
 
   Request();
   Request.setCookie();
+  McpServer.instance.markRequestReady();
   RequestUtils.syncHistoryStatus();
   // 空降助手：开启自动选择时，启动后静默测速一次，不阻塞首屏
   unawaited(SponsorBlockNodeStore.autoSelectIfNeeded());
-  // MCP：开启后启动本地服务，供外部 agent 连接
-  unawaited(McpServer.instance.startIfEnabled());
   // 预热 WBI key 与解析服务连接，把冷启动成本挪到用户还没进视频的时候
   HighQualityPlayback.warmUp();
 
