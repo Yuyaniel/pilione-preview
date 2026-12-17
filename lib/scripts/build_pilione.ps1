@@ -6,6 +6,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+
+# Keep Gradle/Android caches and the Android SDK on C: instead of D:\dev-cache.
+if (-not $env:GRADLE_USER_HOME) {
+    $env:GRADLE_USER_HOME = Join-Path $env:USERPROFILE '.gradle'
+}
+if (-not $env:ANDROID_USER_HOME) {
+    $env:ANDROID_USER_HOME = Join-Path $env:USERPROFILE '.android'
+}
+$sdkCandidates = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android\Sdk')) |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_) } |
+    Select-Object -Unique
+if ($sdkCandidates.Count -gt 0) {
+    $env:ANDROID_HOME = $sdkCandidates[0]
+    $env:ANDROID_SDK_ROOT = $sdkCandidates[0]
+}
 if (-not $FlutterRoot) {
     $flutterCommand = Get-Command flutter -ErrorAction Stop
     $FlutterRoot = Split-Path (Split-Path $flutterCommand.Source -Parent) -Parent
