@@ -51,24 +51,10 @@ Future<void>? landscapeRightMode() {
   return _setPreferredOrientations(const [.landscapeRight]);
 }
 
-bool _pageOrientationLocked = false;
-
 Future<void>? fullMode() {
-  // 横屏适配开启时，普通页面默认跟随重力自由翻转；
+  // 横屏适配开启时，普通页面跟随重力自由翻转；
   // Android 用原生 FULL_SENSOR 绕过系统“自动旋转”开关的锁定。
   if (Platform.isAndroid && Pref.horizontalScreen) {
-    if (Pref.disablePageLeftRightFlip) {
-      // 固定在当前方向，而不是强制竖屏
-      if (_pageOrientationLocked && _lastOrientation == null) {
-        return null;
-      }
-      _pageOrientationLocked = true;
-      _lastOrientation = null;
-      return Utils.channel
-          .invokeMethod<void>('lockCurrentOrientation')
-          .then<void>((_) {}, onError: (_) {});
-    }
-    _pageOrientationLocked = false;
     if (_lastOrientation == _allOrientations) {
       return null;
     }

@@ -29,11 +29,6 @@ class MainActivity : AudioServiceActivity() {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                     result.success(null)
                 }
-                // 锁定在当前方向（不强制竖屏），忽略后续重力旋转
-                "lockCurrentOrientation" -> {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-                    result.success(null)
-                }
                 else -> result.notImplemented()
             }
         }

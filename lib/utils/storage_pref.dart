@@ -1216,11 +1216,13 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.optTabletNav, defaultValue: true);
 
   static bool get horizontalScreen {
+    // 手机固定竖屏：普通页面不跟随重力翻转，只有视频全屏才会进入横屏。
+    // 横屏适配只对平板/折叠屏生效。
+    if (!DeviceUtils.isTablet) return false;
     bool? horizontalScreen = _setting.get(SettingBoxKey.horizontalScreen);
     if (horizontalScreen == null) {
-      final isTablet = DeviceUtils.isTablet;
-      _setting.put(SettingBoxKey.horizontalScreen, isTablet);
-      return isTablet;
+      _setting.put(SettingBoxKey.horizontalScreen, true);
+      return true;
     }
     return horizontalScreen;
   }
@@ -1750,12 +1752,6 @@ abstract final class Pref {
 
   static bool get showFsLockBtnRight =>
       _setting.get(SettingBoxKey.showFsLockBtnRight, defaultValue: false);
-
-  /// 禁止主页与普通页面左右翻转（仅 Android 且开启横屏适配时生效）
-  static bool get disablePageLeftRightFlip => _setting.get(
-    SettingBoxKey.disablePageLeftRightFlip,
-    defaultValue: false,
-  );
 
   static bool get blockUpsideDownRotation =>
       _setting.get(SettingBoxKey.blockUpsideDownRotation, defaultValue: false);

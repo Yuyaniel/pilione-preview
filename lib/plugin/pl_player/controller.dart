@@ -864,33 +864,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
-  /// 「全屏时禁止上下翻转」：忽略 180° 翻转。
+  /// 「全屏时禁止上下翻转」：全屏期间锁死当前方向，忽略所有传感器方向变化。
   ///
-  /// 躺着看视频时手机接近竖直，重力方向容易在左右横屏之间跳动，
-  /// 跟随重力会把画面转过来。这里只放行竖屏与横屏之间的切换。
-  bool _shouldIgnoreUpsideDown(
-    DeviceOrientation next,
-    DeviceOrientation? previous,
-  ) {
+  /// 躺床上横屏看视频时手机接近水平，重力方向会在 landscapeLeft /
+  /// landscapeRight（有时还有 portrait）之间跳动。旧实现只比较相邻两次方向，
+  /// 中间夹一次竖屏就会把 _orientation 污染成竖屏，横屏翻转随即漏判，
+  /// 画面照翻。这里改为开关开启且已进全屏时一律忽略，彻底避免乱翻。
+  /// 进全屏之前的自动横屏、退出全屏的按钮/返回键都不走这里，不受影响。
+  bool _shouldIgnoreUpsideDown() {
     if (!Pref.blockUpsideDownRotation) {
       return false;
     }
-    if (!isFullScreen.value) {
-      return false;
-    }
-    if (previous == null || previous == next) {
-      return false;
-    }
-    // 竖屏上下颠倒
-    if (next == .portraitDown && previous == .portraitUp) {
-      return true;
-    }
-    // 横屏左右颠倒
-    const landscapes = {
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    };
-    return landscapes.contains(next) && landscapes.contains(previous);
+    return isFullScreen.value;
   }
 
   void _stopOrientationListener() {
@@ -899,8 +884,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void _onOrientationChanged(OrientationParams param) {
-    final previous = _orientation;
-    if (_shouldIgnoreUpsideDown(param.orientation, previous)) {
+    if (_shouldIgnoreUpsideDown()) {
       return;
     }
     _orientation = param.orientation;
