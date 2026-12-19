@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/gradient_background.dart';
-import 'package:PiliPlus/common/widgets/floating_navigation_bar.dart';
+import 'package:PiliPlus/common/widgets/jelly_navigation_bar/jelly_navigation_bar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/main_layout.dart';
@@ -168,12 +168,12 @@ class _MainAppState extends PopScopeState<MainApp>
     if (_mainController.navigationBars.length > 1) {
       if (_mainController.floatingNavBar) {
         bottomNav = Obx(
-          () => FloatingNavigationBar(
+          () => JellyNavigationBar(
             onDestinationSelected: _mainController.setIndex,
             selectedIndex: _mainController.selectedIndex.value,
             destinations: _mainController.navigationBars
                 .map(
-                  (e) => FloatingNavigationDestination(
+                  (e) => JellyDestination(
                     label: e.label,
                     icon: _buildIcon(type: e),
                     selectedIcon: _buildIcon(type: e, selected: true),
@@ -356,9 +356,11 @@ class _MainAppState extends PopScopeState<MainApp>
     // 另外用 IndexedStack 而非直接替换，进出「内联我的」时内容区 State
     // （滚动位置、列表数据）不会被销毁重建。
     final content = child;
+    // SoftFade 切页：内容整体淡出/淡入，切页在完全透明时发生。
+    // 外面这层 Obx 在 content 存入局部变量之后，避免闭包捕获自身造成递归。
     child = Obx(() {
       final showMine = _mainController.showMineInline.value;
-      return IndexedStack(
+      final faded = IndexedStack(
         index: showMine ? 1 : 0,
         sizing: StackFit.expand,
         children: [
@@ -366,7 +368,14 @@ class _MainAppState extends PopScopeState<MainApp>
           if (showMine) const MinePage() else const SizedBox.shrink(),
         ],
       );
+      return Opacity(
+        opacity: _mainController.tabFade.value,
+        child: faded,
+      );
     });
+
+    // 系统开启“减少动态效果”时跳过淡入淡出，直接切页。
+    _mainController.reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     Widget? sideBar;
     Widget? bottomNav;

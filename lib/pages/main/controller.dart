@@ -42,6 +42,15 @@ class MainController extends GetxController
   late dynamic controller;
   final RxInt selectedIndex = 0.obs;
 
+  /// 主 tab 切页时的内容透明度：1 全显，0 全隐。
+  /// 切页在完全透明时发生，页面状态不销毁。
+  final RxDouble tabFade = 1.0.obs;
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+  bool _pageCommitted = true;
+  int? _pendingPage;
+  bool reduceMotion = false;
+
   final RxInt dynCount = 0.obs;
   late DynamicBadgeMode dynamicBadgeMode;
   late bool checkDynamic = Pref.checkDynamic;
@@ -87,6 +96,41 @@ class MainController extends GetxController
             length: navigationBars.length,
           )
         : PageController(initialPage: selectedIndex.value);
+
+    // Lume SoftFade 切页：淡出 85ms → 透明处切页 → 淡入 145ms。
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 230),
+    );
+    _fadeAnimation = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1, end: 0).chain(
+          CurveTween(curve: Curves.fastOutSlowIn),
+        ),
+        weight: 85,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0, end: 1).chain(
+          CurveTween(curve: Curves.fastOutSlowIn),
+        ),
+        weight: 145,
+      ),
+    ]).animate(_fadeController);
+    // 淡出结束（控制器进度 85/230）时切页，此刻内容完全透明。
+    const fadeOutEnd = 85 / 230;
+    _fadeController.addListener(() {
+      if (!_pageCommitted && _fadeController.value >= fadeOutEnd) {
+        _pageCommitted = true;
+        final page = _pendingPage;
+        if (page != null) _commitPage(page);
+      }
+      tabFade.value = _fadeAnimation.value;
+    });
+    _fadeController.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        tabFade.value = 1;
+      }
+    });
 
     hideBottomBar =
         !useSideBar && navigationBars.length > 1 && Pref.hideBottomBar;
@@ -304,10 +348,15 @@ class MainController extends GetxController
     final currentNav = navigationBars[value];
     if (value != selectedIndex.value) {
       selectedIndex.value = value;
-      if (mainTabBarView) {
-        controller.animateTo(value);
+      if (reduceMotion) {
+        _commitPage(value);
       } else {
-        controller.jumpToPage(value);
+        // 淡出 → 透明处切页 → 淡入，页面状态全程保留。
+        _pendingPage = value;
+        _pageCommitted = false;
+        _fadeController
+          ..reset()
+          ..forward();
       }
       if (currentNav == NavigationBarType.home) {
         checkDefaultSearch();
@@ -325,6 +374,16 @@ class MainController extends GetxController
       } else {
         _toTopOrRefreshCurrentNav(currentNav);
       }
+    }
+  }
+
+  /// 真正把内容页切到目标 tab。由淡出动画在透明点回调，
+  /// 或减少动态效果时立即执行。
+  void _commitPage(int value) {
+    if (mainTabBarView) {
+      controller.index = value;
+    } else {
+      controller.jumpToPage(value);
     }
   }
 
@@ -413,6 +472,7 @@ class MainController extends GetxController
   @override
   void onClose() {
     barOffset?.close();
+    _fadeController.dispose();
     controller.dispose();
     super.onClose();
   }
