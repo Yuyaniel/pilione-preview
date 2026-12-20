@@ -14,9 +14,7 @@ enum PipPhase { hidden, entering, active, restoring }
 /// 小窗位置与双击缩放档位的会话级记忆(应用存活期内),视频/直播小窗共用。
 /// 每次 startPip 都会重建 OverlayEntry 与窗体 State,不存这里的话
 /// 新会话总是回到默认右下角。
-class PipWindowMemory {
-  PipWindowMemory._();
-
+abstract final class PipWindowMemory {
   /// 上次摆放的窗口左上角(全局坐标);恢复时按当前屏幕钳回界内
   static Offset? position;
   static double scale = 1.0;
