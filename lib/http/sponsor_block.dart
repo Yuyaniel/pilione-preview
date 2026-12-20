@@ -53,7 +53,11 @@ abstract final class SponsorBlock {
     return Error(statusMessage, code: res.statusCode);
   }
 
-  static String _api(String url) => '$blockServer/api/$url';
+  static String _api(String url) {
+    // 用户填写的服务器地址可能带尾斜杠，直接拼接会产生 //api 导致 404。
+    final base = blockServer.replaceFirst(RegExp(r'/+$'), '');
+    return '$base/api/$url';
+  }
 
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
@@ -111,7 +115,9 @@ abstract final class SponsorBlock {
   static Future<LoadingState<void>> uptimeStatus() async {
     final res = await Request().get(
       _api(SponsorBlockApi.uptimeStatus),
-      options: options,
+      // 服务器返回裸数字；json 解析会变成 double，导致 is String 判定失败。
+      // 用 plain 保留原始字符串，与节点测速保持一致。
+      options: options.copyWith(responseType: ResponseType.plain),
     );
     if (res.statusCode == 200 &&
         res.data is String &&
