@@ -980,12 +980,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (controlsLock.value) return;
     final orientation = param.orientation;
     final isFullScreen = this.isFullScreen.value;
-    if (checkIsAutoRotate &&
-        param.isAutoRotate != true &&
-        (!isFullScreen ||
-            _isVertical ||
-            orientation == .portraitUp ||
-            orientation == .portraitDown)) {
+    // 系统“自动旋转”关闭时，传感器不再改变任何页面方向。
+    // 旧条件只挡住非全屏和竖屏，全屏横屏仍会随左右翻转切换方向。
+    if (checkIsAutoRotate && param.isAutoRotate != true) {
       return;
     }
     switch (orientation) {

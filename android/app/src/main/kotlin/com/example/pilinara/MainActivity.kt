@@ -24,9 +24,9 @@ class MainActivity : AudioServiceActivity() {
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "Pilione")
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
-                // 横屏适配下忽略系统“自动旋转”开关，主页等普通页面随重力自由翻转
+                // 横屏适配下尊重系统“自动旋转”开关：开启时随重力翻转，关闭时保持当前方向
                 "setFullSensorOrientation" -> {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
                     result.success(null)
                 }
                 else -> result.notImplemented()

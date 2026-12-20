@@ -52,8 +52,8 @@ Future<void>? landscapeRightMode() {
 }
 
 Future<void>? fullMode() {
-  // 横屏适配开启时，普通页面跟随重力自由翻转；
-  // Android 用原生 FULL_SENSOR 绕过系统“自动旋转”开关的锁定。
+  // 横屏适配开启时，普通页面跟随系统“自动旋转”开关翻转。
+  // Android 用原生 USER 模式：开关开启时随重力翻转，关闭时保持当前方向。
   if (Platform.isAndroid && Pref.horizontalScreen) {
     if (_lastOrientation == _allOrientations) {
       return null;

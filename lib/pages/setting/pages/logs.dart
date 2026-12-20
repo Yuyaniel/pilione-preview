@@ -27,16 +27,28 @@ class LogsPage extends StatefulWidget {
   State<LogsPage> createState() => _LogsPageState();
 }
 
-class _LogsPageState extends State<LogsPage> {
+class _LogsPageState extends State<LogsPage>
+    with SingleTickerProviderStateMixin {
   List<_ExpandedItem<Report>> logsContent = [];
   _ExpandedItem<_DeviceInfo>? _deviceInfo;
   late bool enableLog = Pref.enableLog;
+  late final AnimationController _logSwitch = AnimationController(
+    vsync: this,
+    value: Pref.enableLog ? 1 : 0,
+    duration: const Duration(milliseconds: 200),
+  );
 
   @override
   void initState() {
     _initDeviceInfo();
     getLog();
     super.initState();
+  }
+
+  @override
+  void dispose() {
+    _logSwitch.dispose();
+    super.dispose();
   }
 
   void _initDeviceInfo() {
@@ -143,6 +155,11 @@ class _LogsPageState extends State<LogsPage> {
   void _toggleLog() {
     final next = !enableLog;
     setState(() => enableLog = next);
+    if (next) {
+      _logSwitch.forward();
+    } else {
+      _logSwitch.reverse();
+    }
     GStorage.setting.put(SettingBoxKey.enableLog, next);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -161,7 +178,11 @@ class _LogsPageState extends State<LogsPage> {
         actions: [
           IconButton(
             tooltip: enableLog ? '关闭日志' : '开启日志',
-            icon: Icon(enableLog ? Icons.toggle_on : Icons.toggle_off),
+            icon: AnimatedIcon(
+              icon: AnimatedIcons.play_pause,
+              progress: _logSwitch,
+              semanticLabel: enableLog ? '暂停记录' : '开始记录',
+            ),
             onPressed: _toggleLog,
           ),
           StaticPopupMenuButton(
