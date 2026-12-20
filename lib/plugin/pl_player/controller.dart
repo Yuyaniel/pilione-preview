@@ -36,6 +36,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/live_pip_overlay_service.dart';
+import 'package:PiliPlus/services/logger.dart' show LoggerUtils;
 import 'package:PiliPlus/services/pip_overlay_service.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -140,6 +141,89 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     recover: _recoverPlayback,
     onExhausted: () => SmartDialog.showToast('播放恢复失败，请检查网络后重试'),
   );
+
+  // ── 视频输出健康采样（诊断用）──────────────────────────────
+  // 正常播放零日志写入：每秒只读内存状态，连续 3 秒异常才落一条，
+  // 恢复再落一条；同一次异常不重复写，30 秒冷却，日志超过 1MB 停写。
+  int _videoHealthSampleAtMs = 0;
+  int _videoHealthStreak = 0;
+  bool _videoHealthLogged = false;
+  int _videoHealthLastLogAtMs = 0;
+
+  static const int _videoHealthSampleIntervalMs = 1000;
+  static const int _videoHealthStreakThreshold = 3;
+  static const int _videoHealthLogCooldownMs = 30000;
+  static const int _videoHealthLogFileLimitBytes = 1024 * 1024;
+
+  void _resetVideoHealth() {
+    _videoHealthStreak = 0;
+    _videoHealthLogged = false;
+  }
+
+  void _sampleVideoHealth(Duration position) {
+    if (!Pref.enableLog && !kDebugMode) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _videoHealthSampleAtMs < _videoHealthSampleIntervalMs) return;
+    _videoHealthSampleAtMs = now;
+
+    final player = _videoPlayerController;
+    if (player == null || !_playbackRequested || !playerStatus.isPlaying) {
+      _resetVideoHealth();
+      return;
+    }
+
+    final state = player.state;
+    final trackNo = state.track.video.id == 'no';
+    final params = state.videoParams;
+    final noParams = (params.dw ?? params.w ?? 0) <= 0 ||
+        (params.dh ?? params.h ?? 0) <= 0;
+    final rect = _videoController?.rect.value;
+    final rectZero = rect == null || rect.width <= 1 || rect.height <= 1;
+
+    if (!trackNo && !noParams && !rectZero) {
+      if (_videoHealthLogged) {
+        _writeVideoHealthLog('RECOVERED', position, false, false, false);
+      }
+      _resetVideoHealth();
+      return;
+    }
+
+    _videoHealthStreak++;
+    if (_videoHealthStreak < _videoHealthStreakThreshold ||
+        _videoHealthLogged ||
+        now - _videoHealthLastLogAtMs < _videoHealthLogCooldownMs) {
+      return;
+    }
+    _videoHealthLogged = true;
+    _videoHealthLastLogAtMs = now;
+    _writeVideoHealthLog('STALLED', position, trackNo, noParams, rectZero);
+  }
+
+  Future<void> _writeVideoHealthLog(
+    String event,
+    Duration position,
+    bool trackNo,
+    bool noParams,
+    bool rectZero,
+  ) async {
+    if (Pref.enableLog) {
+      try {
+        final file = await LoggerUtils.getLogsPath();
+        if (file.lengthSync() >= _videoHealthLogFileLimitBytes) return;
+      } catch (_) {
+        return;
+      }
+    }
+    final state = _videoPlayerController?.state;
+    final msg = 'videoHealth $event bvid=${_bvid ?? '-'} cid=$cid '
+        'pos=${position.inMilliseconds} hwdec=$hwdec '
+        'trackNo=$trackNo noParams=$noParams rectZero=$rectZero '
+        'onlyAudio=${onlyPlayAudio.value} status=${playerStatus.name} '
+        'track=${state?.track.video.id} rect=${_videoController?.rect.value} '
+        'dw=${state?.videoParams.dw} dh=${state?.videoParams.dh}';
+    Utils.reportError(msg);
+    if (kDebugMode) debugPrint(msg);
+  }
 
   /// 按当前进度与倍速换算的可续播时间，保持毫秒精度。
   Duration get playableBuffer {
@@ -2242,6 +2326,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         for (final element in _positionListeners) {
           element(position);
         }
+        _sampleVideoHealth(position);
       }),
       stream.duration.listen((Duration duration) {
         updateDuration(duration);

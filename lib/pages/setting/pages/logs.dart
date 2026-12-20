@@ -8,10 +8,10 @@ import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
-import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/storage_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:catcher_2/utils/log_printer.dart';
@@ -89,7 +89,43 @@ class _LogsPageState extends State<LogsPage> {
     }
   }
 
+  Future<void> saveLogs() async {
+    final logsPath = await LoggerUtils.getLogsPath();
+    final bytes = await logsPath.readAsBytes();
+    final name =
+        'pilione_logs_${DateFormatUtils.only0_9.format(DateTime.now())}.json';
+    await StorageUtils.saveBytes2File(name: name, bytes: bytes);
+  }
+
   Future<void> clearLogs() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清空日志'),
+        content: const Text('确定清空全部日志？此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              '取消',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.outline,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              '清空',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     if (await LoggerUtils.clearLogs()) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -104,6 +140,18 @@ class _LogsPageState extends State<LogsPage> {
     }
   }
 
+  void _toggleLog() {
+    final next = !enableLog;
+    setState(() => enableLog = next);
+    GStorage.setting.put(SettingBoxKey.enableLog, next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已${next ? '开启' : '关闭'}，重启生效'),
+        duration: _snackBarDisplayDuration,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final padding = MediaQuery.viewPaddingOf(context);
@@ -111,6 +159,11 @@ class _LogsPageState extends State<LogsPage> {
       appBar: AppBar(
         title: const Text('日志'),
         actions: [
+          IconButton(
+            tooltip: enableLog ? '关闭日志' : '开启日志',
+            icon: Icon(enableLog ? Icons.toggle_on : Icons.toggle_off),
+            onPressed: _toggleLog,
+          ),
           StaticPopupMenuButton(
             itemBuilder: (_) => [
               if (kDebugMode)
@@ -128,26 +181,12 @@ class _LogsPageState extends State<LogsPage> {
                   child: const Text('引发错误'),
                 ),
               PopupMenuItem(
-                onTap: () {
-                  enableLog = !enableLog;
-                  GStorage.setting.put(SettingBoxKey.enableLog, enableLog);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('已${enableLog ? '开启' : '关闭'}，重启生效'),
-                      duration: _snackBarDisplayDuration,
-                    ),
-                  );
-                },
-                child: Text('${enableLog ? '关闭' : '开启'}日志'),
-              ),
-              PopupMenuItem(
                 onTap: copyLogs,
                 child: const Text('复制日志'),
               ),
               PopupMenuItem(
-                onTap: () =>
-                    PageUtils.launchURL('${Constants.sourceCodeUrl}/issues'),
-                child: const Text('错误反馈'),
+                onTap: saveLogs,
+                child: const Text('保存日志'),
               ),
               PopupMenuItem(
                 onTap: clearLogs,
