@@ -1,0 +1,134 @@
+name: Manual Android APK (arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "要构建的分支、tag 或 commit（留空 = 触发 workflow 时选的那个 ref）"
+        required: false
+        default: ""
+        type: string
+      build_type:
+        description: "构建类型：release 或 debug"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+
+concurrency:
+  group: manual-android-${{ inputs.branch || github.ref }}-${{ inputs.build_type }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ inputs.build_type }} arm64-v8a APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch != '' && inputs.branch || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "zulu"
+          java-version: "17"
+          cache: "gradle"
+          cache-dependency-path: |
+            android/*.gradle*
+            android/**/gradle-wrapper.properties
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        id: flutter-action
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - name: Apply Patch
+        shell: pwsh
+        run: lib/scripts/patch.ps1 android
+        continue-on-error: true
+
+      - name: Write key
+        run: |
+          if [ ! -z "${{ secrets.SIGN_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.SIGN_KEYSTORE_BASE64 }}" | base64 --decode > android/app/key.jks
+            echo storeFile='key.jks' >> android/key.properties
+            echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> android/key.properties
+            echo keyAlias='${{ secrets.KEY_ALIAS }}' >> android/key.properties
+            echo keyPassword='${{ secrets.KEY_PASSWORD }}' >> android/key.properties
+          fi
+
+      - name: Set and Extract version
+        shell: pwsh
+        run: lib/scripts/build.ps1 android
+
+      - name: Flutter Build Release APK (arm64-v8a only)
+        if: inputs.build_type == 'release'
+        run: |
+          flutter build apk \
+            --release \
+            --target-platform android-arm64 \
+            --dart-define-from-file=pili_release.json \
+            --pub
+
+      - name: Flutter Build Debug APK (arm64-v8a only)
+        if: inputs.build_type == 'debug'
+        run: |
+          flutter build apk \
+            --debug \
+            --target-platform android-arm64 \
+            --dart-define-from-file=pili_release.json \
+            --pub
+
+      - name: Verify APK is arm64-v8a only
+        run: |
+          set -e
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            APK="build/app/outputs/flutter-apk/app-release.apk"
+          else
+            APK="build/app/outputs/flutter-apk/app-debug.apk"
+          fi
+          if [ ! -f "$APK" ]; then
+            echo "APK not found: $APK" >&2
+            exit 1
+          fi
+          ABIS=$(unzip -l "$APK" | grep -oE 'lib/[^/]+/' | sort -u)
+          echo "$ABIS"
+          if echo "$ABIS" | grep -qvE '^lib/arm64-v8a/$'; then
+            echo "APK contains non-arm64-v8a native libs" >&2
+            exit 1
+          fi
+          if ! echo "$ABIS" | grep -q '^lib/arm64-v8a/$'; then
+            echo "APK contains no arm64-v8a native libs" >&2
+            exit 1
+          fi
+
+      - name: Rename APK
+        shell: bash
+        run: |
+          set -e
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            SRC="build/app/outputs/flutter-apk/app-release.apk"
+          else
+            SRC="build/app/outputs/flutter-apk/app-debug.apk"
+          fi
+          DEST="Pilione_android_${{ env.version }}_arm64-v8a_${{ inputs.build_type }}.apk"
+          mv "$SRC" "$DEST"
+          echo "APK: $DEST"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: Android_arm64-v8a_${{ inputs.build_type }}
+          path: Pilione_android_*_arm64-v8a_${{ inputs.build_type }}.apk
