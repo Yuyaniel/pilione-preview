@@ -2,25 +2,46 @@ param(
     [string]$Arg = ''
 )
 
-# CI workflows consume pubspec and pili_release.json together.
-$ErrorActionPreference = 'Stop'
-$project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-Push-Location $project
 try {
-    $versionJson = & dart tool/build_version.dart
-    if ($LASTEXITCODE -ne 0) { throw 'Version preparation failed.' }
-    $version = $versionJson | ConvertFrom-Json
-    $name = $version.'pili.name'
-    $code = $version.'pili.code'
-    $pubspecPath = Join-Path $project 'pubspec.yaml'
-    $content = [IO.File]::ReadAllText($pubspecPath)
-    $content = [regex]::Replace($content, '(?m)^version:[^\r\n]*', "version: $name+$code")
-    [IO.File]::WriteAllText($pubspecPath, $content, [Text.UTF8Encoding]::new($false))
-    if ($env:GITHUB_ENV) {
-        Add-Content -LiteralPath $env:GITHUB_ENV -Value "version=$name+$code" -Encoding UTF8
+    $versionName = $null
+
+    $versionCode = [int](git rev-list --count HEAD).Trim()
+
+    $commitHash = (git rev-parse HEAD).Trim()
+
+    $updatedContent = foreach ($line in (Get-Content -Path 'pubspec.yaml' -Encoding UTF8)) {
+        if ($line -match '^version:\s*([\d\.]+)') {
+            $versionName = $matches[1]
+            if ($Arg -eq 'android') {
+                $versionName += '-' + $commitHash.Substring(0, 9)
+            }
+            "version: $versionName+$versionCode"
+        }
+        else {
+            $line
+        }
     }
-    Write-Host ">> versionName=$name versionCode=$code"
+
+    if ($null -eq $versionName) {
+        throw 'version not found'
+    }
+
+    $updatedContent | Set-Content -Path 'pubspec.yaml' -Encoding UTF8
+
+    $buildTime = [int]([DateTimeOffset]::Now.ToUnixTimeSeconds())
+
+    $data = @{
+        'pili.name' = $versionName
+        'pili.code' = $versionCode
+        'pili.hash' = $commitHash
+        'pili.time' = $buildTime
+    }
+
+    $data | ConvertTo-Json -Compress | Out-File 'pili_release.json' -Encoding UTF8
+
+    Add-Content -Path $env:GITHUB_ENV -Value "version=$versionName+$versionCode"
 }
-finally {
-    Pop-Location
+catch {
+    Write-Error "Prebuild Error: $($_.Exception.Message)"
+    exit 1
 }
