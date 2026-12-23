@@ -33,6 +33,7 @@ class PlaybackRecovery {
   int _attempts = 0;
   bool _recovering = false;
   bool _exhausted = false;
+  Duration? _lastRequestedAt;
   Duration? _lastPosition;
   Duration? _stalledSince;
   Duration? _healthySince;
@@ -54,6 +55,33 @@ class PlaybackRecovery {
     _lastPosition = null;
     _stalledSince = null;
     _healthySince = null;
+    _lastRequestedAt = null;
+  }
+
+  /// Media errors such as a truncated HTTP stream can leave audio advancing
+  /// while video decoding is stuck, so position based stall detection misses
+  /// them. Let the player request a bounded recovery immediately.
+  void requestRecovery() {
+    if (_recovering || _exhausted) return;
+    final state = snapshot();
+    if (!state.eligible || !state.wantsPlayback) return;
+    if (_attempts >= 3) {
+      _timer?.cancel();
+      _timer = null;
+      _exhausted = true;
+      onExhausted();
+      return;
+    }
+    final now = _elapsed();
+    final lastRequestedAt = _lastRequestedAt;
+    if (lastRequestedAt != null &&
+        now - lastRequestedAt < const Duration(seconds: 10)) {
+      return;
+    }
+    _lastRequestedAt = now;
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _recovering = true;
+    unawaited(_runRecovery(++_attempts, _generation));
   }
 
   void _tick() {
@@ -76,7 +104,12 @@ class PlaybackRecovery {
       }
       _healthySince ??= now;
       // 连续正常播放 15 秒后，才允许一轮新的恢复预算。
-      if (now - _healthySince! >= const Duration(seconds: 15)) _attempts = 0;
+      final lastRequestedAt = _lastRequestedAt;
+      if (now - _healthySince! >= const Duration(seconds: 15) &&
+          (lastRequestedAt == null ||
+              now - lastRequestedAt >= const Duration(seconds: 15))) {
+        _attempts = 0;
+      }
       return;
     }
     _healthySince = null;

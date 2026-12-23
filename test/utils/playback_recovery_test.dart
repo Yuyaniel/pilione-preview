@@ -65,6 +65,26 @@ void main() {
     expect(session.attempts, isEmpty);
   });
 
+  _testRecovery('reported media errors recover while audio time advances', (
+    session,
+  ) async {
+    await session.elapse(20, advance: true);
+    session.recovery.requestRecovery();
+    expect(session.attempts, [1]);
+    session.recovery.requestRecovery();
+    expect(session.attempts, [1]);
+    await session.elapse(10, advance: true);
+    session.recovery.requestRecovery();
+    expect(session.attempts, [1, 2]);
+    await session.elapse(10, advance: true);
+    session.recovery.requestRecovery();
+    expect(session.attempts, [1, 2, 3]);
+    await session.elapse(10, advance: true);
+    session.recovery.requestRecovery();
+    expect(session.attempts, [1, 2, 3]);
+    expect(session.exhausted, 1);
+  });
+
   _testRecovery('mid-playback stalls retry with backoff and a finite budget', (
     session,
   ) async {

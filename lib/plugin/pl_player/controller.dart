@@ -2339,18 +2339,35 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           _updatePlaybackState();
         }
       }),
-      if (kDebugMode)
-        stream.log.listen(((PlayerLog log) {
-          if (log.level == 'error' || log.level == 'fatal') {
+      stream.log.listen(((PlayerLog log) {
+        final message = log.text.toLowerCase();
+        if (!onlyPlayAudio.value &&
+            (message.contains('stream ends prematurely') ||
+                message.contains('seek failed') ||
+                message.contains('invalid nal unit') ||
+                message.contains('missing picture in access unit'))) {
+          _playbackRecovery.requestRecovery();
+        }
+        if (log.level == 'error' || log.level == 'fatal') {
+          if (kDebugMode) {
             Utils.reportError(
               '${log.level}: ${log.prefix}: ${log.text}\n${player.state.playlist}',
               null,
             );
-          } else {
-            debugPrint(log.toString());
           }
-        })),
+        } else if (kDebugMode) {
+          debugPrint(log.toString());
+        }
+      })),
       stream.error.listen((String event) {
+        final message = event.toLowerCase();
+        if (!onlyPlayAudio.value &&
+            (message.contains('stream ends prematurely') ||
+                message.contains('seek failed') ||
+                message.contains('invalid nal unit') ||
+                message.contains('missing picture in access unit'))) {
+          _playbackRecovery.requestRecovery();
+        }
         if (dataSource is FileSource &&
             event.startsWith("Failed to open file")) {
           return;

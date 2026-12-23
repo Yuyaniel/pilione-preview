@@ -102,7 +102,7 @@ jobs:
             echo "APK not found: $APK" >&2
             exit 1
           fi
-          ABIS=$(unzip -l "$APK" | grep -oE 'lib/[^/]+/' | sort -u)
+          ABIS=$(unzip -Z1 "$APK" | grep -oE '^lib/(armeabi(-v[0-9]+a)?|arm64-v8a|x86_64|x86)/' | sort -u || true)
           echo "$ABIS"
           if echo "$ABIS" | grep -qvE '^lib/arm64-v8a/$'; then
             echo "APK contains non-arm64-v8a native libs" >&2

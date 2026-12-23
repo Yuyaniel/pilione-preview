@@ -5,15 +5,41 @@ param(
 try {
     $versionName = $null
 
-    $versionCode = [int](git rev-list --count HEAD).Trim()
+    $hasGit = $false
+    $commitHash = ''
+    $versionCodeText = ''
+    try {
+        $commitHash = (& git rev-parse HEAD 2>$null | Out-String).Trim()
+        $hashOk = $LASTEXITCODE -eq 0
+        $versionCodeText = (& git rev-list --count HEAD 2>$null | Out-String).Trim()
+        $countOk = $LASTEXITCODE -eq 0
+        $hasGit = $hashOk -and $countOk -and
+            ($commitHash -match '^[0-9a-fA-F]{7,40}$') -and
+            ($versionCodeText -match '^\d+$')
+    }
+    catch {
+        $hasGit = $false
+    }
 
-    $commitHash = (git rev-parse HEAD).Trim()
+    if ($hasGit) {
+        $versionCode = [int]$versionCodeText
+    }
+    else {
+        $commitHash = 'nogit'
+        $versionCode = [int](Get-Date -Format 'yyyyMMdd')
+    }
 
     $updatedContent = foreach ($line in (Get-Content -Path 'pubspec.yaml' -Encoding UTF8)) {
         if ($line -match '^version:\s*([\d\.]+)') {
             $versionName = $matches[1]
             if ($Arg -eq 'android') {
-                $versionName += '-' + $commitHash.Substring(0, 9)
+                $hashLabel = if ($commitHash.Length -ge 9) {
+                    $commitHash.Substring(0, 9)
+                }
+                else {
+                    $commitHash
+                }
+                $versionName += '-' + $hashLabel
             }
             "version: $versionName+$versionCode"
         }
