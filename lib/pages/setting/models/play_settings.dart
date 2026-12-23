@@ -366,7 +366,7 @@ List<SettingsModel> get playSettings => [
     getSubtitle: () {
       final seconds = Pref.autoEnterFullScreenDelaySeconds;
       final current = seconds == 0 ? '立即' : '$seconds 秒';
-      return '当前 $current，进入播放页开始计时；0 = 立即（需开启自动全屏）';
+      return '当前 $current，视频加载完成后开始计时；0 = 立即（需开启自动全屏）';
     },
     onTap: _showAutoFullScreenDelayDialog,
   ),
@@ -614,8 +614,8 @@ Future<void> _showAutoFullScreenDelayDialog(
           ),
           const SizedBox(height: 12),
           const Text(
-            '从进入播放页开始计时，经过指定秒数后自动进入全屏；'
-            '若到点时视频仍在加载，会在起播后立即进入全屏。'
+            '等视频加载完成并开始播放后开始计时，经过指定秒数后自动进入全屏；'
+            '若视频一直未起播则不会触发。'
             '允许 0~120 秒，0 = 立即（不延迟）。',
             style: TextStyle(fontSize: 12),
           ),

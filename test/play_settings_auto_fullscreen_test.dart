@@ -54,6 +54,7 @@ void main() {
       expect(delayModel.title, '自动全屏延迟');
       expect(delayModel.effectiveSubtitle, contains('当前 立即'));
       expect(delayModel.effectiveSubtitle, contains('0 = 立即'));
+      expect(delayModel.effectiveSubtitle, contains('视频加载完成后开始计时'));
 
       GStorage.setting.put(SettingBoxKey.autoEnterFullScreenDelaySeconds, 6);
       final updated = playSettings;
