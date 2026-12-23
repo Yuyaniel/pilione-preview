@@ -645,6 +645,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 获取视频资源，初始化播放器
   void videoSourceInit() {
+    if (videoDetailController.autoPlay) {
+      final ctr = videoDetailController;
+      ctr.plPlayerController.prepareAutoFullScreenOnEntry(
+        isPageActive: () =>
+            mounted && isShowing && !ctr.isClosed && ctr.autoPlay,
+      );
+    }
     videoDetailController.queryVideoUrl(autoFullScreenFlag: true);
     if (videoDetailController.autoPlay) {
       plPlayerController = videoDetailController.plPlayerController;
@@ -920,6 +927,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final plPlayerController = this.plPlayerController =
         videoDetailController.plPlayerController;
     videoDetailController.autoPlay = true;
+    plPlayerController.cancelAutoFullScreenDelay();
     plPlayerController
       ..addStatusLister(playerListener)
       ..addPositionListener(positionListener);

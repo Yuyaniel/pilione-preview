@@ -25,6 +25,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -359,6 +360,16 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.enableAutoEnter,
     defaultVal: false,
   ),
+  NormalModel(
+    title: '自动全屏延迟',
+    leading: const Icon(Icons.hourglass_top_outlined),
+    getSubtitle: () {
+      final seconds = Pref.autoEnterFullScreenDelaySeconds;
+      final current = seconds == 0 ? '立即' : '$seconds 秒';
+      return '当前 $current，进入播放页开始计时；0 = 立即（需开启自动全屏）';
+    },
+    onTap: _showAutoFullScreenDelayDialog,
+  ),
   const SwitchModel(
     title: '自动退出全屏',
     subtitle: '视频结束播放时退出全屏',
@@ -576,6 +587,64 @@ Future<void> _showFullScreenModeDialog(
   );
   if (res != null) {
     await GStorage.setting.put(SettingBoxKey.fullScreenMode, res.index);
+    setState();
+  }
+}
+
+Future<void> _showAutoFullScreenDelayDialog(
+  BuildContext context,
+  VoidCallback setState,
+) async {
+  var value = '${Pref.autoEnterFullScreenDelaySeconds}';
+  final res = await showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('自动全屏延迟'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFormField(
+            initialValue: value,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(hintText: '秒'),
+            onChanged: (v) => value = v,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '从进入播放页开始计时，经过指定秒数后自动进入全屏；'
+            '若到点时视频仍在加载，会在起播后立即进入全屏。'
+            '允许 0~120 秒，0 = 立即（不延迟）。',
+            style: TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () {
+            final seconds = int.tryParse(value.trim());
+            if (seconds == null || seconds < 0 || seconds > 120) {
+              SmartDialog.showToast('请输入 0~120 之间的秒数');
+              return;
+            }
+            Navigator.pop(context, seconds);
+          },
+          child: const Text('确定'),
+        ),
+      ],
+    ),
+  );
+  if (res != null) {
+    await GStorage.setting.put(
+      SettingBoxKey.autoEnterFullScreenDelaySeconds,
+      res,
+    );
     setState();
   }
 }

@@ -22,6 +22,7 @@ import 'package:PiliPlus/models_new/video/video_shot/data.dart';
 import 'package:PiliPlus/pages/audio/controller.dart' show AudioController;
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
+import 'package:PiliPlus/plugin/pl_player/models/auto_fullscreen_delay.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
@@ -743,6 +744,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final uiScale = Pref.uiScale;
 
   late final bool autoEnterFullScreen = Pref.autoEnterFullScreen;
+  AutoFullScreenDelay? _autoFullScreenDelay;
   late final bool autoExitFullscreen = Pref.autoExitFullscreen;
   late final bool autoPlayEnable = Pref.autoPlayEnable;
   late final bool enableVerticalExpand = Pref.enableVerticalExpand;
@@ -1578,7 +1580,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
 
       if (autoFullScreenFlag && autoEnterFullScreen) {
-        triggerFullScreen(status: true);
+        final autoFullScreenDelay = _autoFullScreenDelay;
+        if (autoFullScreenDelay != null && autoFullScreenDelay.isPending) {
+          autoFullScreenDelay.notifyPlayerReady();
+        } else {
+          triggerFullScreen(status: true);
+        }
       }
 
       await _initializePlayer(respectPlaybackRequest: verifyPlayback);
@@ -3032,6 +3039,33 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  /// 进入播放页时挂接「自动全屏延迟」：延迟期间 [setDataSource] 不立即全屏，
+  /// 等计时到点且播放器就绪后再触发一次全屏。
+  /// 延迟为 0 或未开启自动全屏时不挂接，保持原立即全屏行为。
+  void prepareAutoFullScreenOnEntry({bool Function()? isPageActive}) {
+    cancelAutoFullScreenDelay();
+    final seconds = Pref.autoEnterFullScreenDelaySeconds;
+    if (!Pref.autoEnterFullScreen || seconds <= 0) return;
+    final delay = AutoFullScreenDelay(
+      delay: Duration(seconds: seconds),
+      canEnter: () =>
+          Pref.autoEnterFullScreen &&
+          visible &&
+          !isPipMode &&
+          !_isInInAppPip &&
+          !isFullScreen.value &&
+          (isPageActive?.call() ?? true),
+      onEnter: () => triggerFullScreen(status: true),
+    );
+    _autoFullScreenDelay = delay;
+    delay.start();
+  }
+
+  void cancelAutoFullScreenDelay() {
+    _autoFullScreenDelay?.cancel();
+    _autoFullScreenDelay = null;
+  }
+
   // 全屏
   bool _fsProcessing = false;
   Future<void> triggerFullScreen({
@@ -3044,6 +3078,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (isFullScreen.value == status) return;
 
     if (_fsProcessing) return;
+    if (isManualFS) cancelAutoFullScreenDelay();
     _fsProcessing = true;
     this.isManualFS = isManualFS;
     try {
@@ -3540,6 +3575,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void dispose() {
+    cancelAutoFullScreenDelay();
     _cancelAutoAudioOnlyTimer();
     _interruptAutoAudioRestore();
     _autoAudioState = AutoAudioOnlyState.idle;
