@@ -218,10 +218,10 @@
 
    | 参数 | 取值 | 说明 |
    | --- | --- | --- |
-   | `versionName` | `CHANGELOG.md` 里最新一条正式版本号（如 `2.6.2`） | **与上游保持一致**，只有合并上游或自己改 CHANGELOG 时才变 |
+   | `versionName` | `CHANGELOG.md` 里最新一条正式版本号（如 `2.2.1`） | 本分支使用独立编号，从 `2.2.1` 起，不再跟随上游版本号 |
    | `versionCode` | `max(Unix 分钟时间戳, 上次编号 + 1)` | 每次构建更新，同一分钟重复构建也不会重号 |
 
-   关于页显示为 `versionName+versionCode`（如 `2.6.2+29924029`）。改版本号只需编辑 `CHANGELOG.md` 顶部那条 `## 2.6.2 -[代号] - 日期`，脚本下次构建自动跟随，不用动 `pubspec.yaml`。
+   关于页显示为 `versionName+versionCode`（如 `2.2.1+29924029`）。改版本号只需编辑 `CHANGELOG.md` 顶部那条 `## 2.2.1 -[代号] - 日期`，脚本下次构建自动跟随，不用动 `pubspec.yaml`。
 
    所有入口共用 `tool/build_version.dart`。上次编号保存在项目根的 `.pilione-build-number`，不随 `flutter clean` 删除；构建失败也保留已占用编号。源代码压缩包没有 Git 信息时仍可构建。
 
