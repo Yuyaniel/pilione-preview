@@ -42,6 +42,7 @@ abstract final class SettingBoxKey {
       hideDynamicsChargeVideo = 'hideDynamicsChargeVideo',
       dynUpPanelShowGroup = 'dynUpPanelShowGroup',
       enableAutoEnter = 'enableAutoEnter',
+      autoEnterFullScreenDelaySeconds = 'autoEnterFullScreenDelaySeconds',
       enableAutoExit = 'enableAutoExit',
       autoLikeOnProgress = 'autoLikeOnProgress',
       autoLikePercent = 'autoLikePercent',

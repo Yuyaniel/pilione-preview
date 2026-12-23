@@ -1675,6 +1675,11 @@ abstract final class Pref {
   static bool get autoEnterFullScreen =>
       _setting.get(SettingBoxKey.enableAutoEnter, defaultValue: false);
 
+  static int get autoEnterFullScreenDelaySeconds => _setting.get(
+    SettingBoxKey.autoEnterFullScreenDelaySeconds,
+    defaultValue: 0,
+  );
+
   static bool get enableAutoLongPressSpeed =>
       _setting.get(SettingBoxKey.enableAutoLongPressSpeed, defaultValue: false);
 
