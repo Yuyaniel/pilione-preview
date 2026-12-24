@@ -2351,13 +2351,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         _tryStartAutoFullScreenDelayOnPlayback();
       }),
       stream.log.listen(((PlayerLog log) {
-        final message = log.text.toLowerCase();
+        // 只在 stream.log 这一处上报媒体错误，避免与 stream.error 重复计数。
+        // 单次断流短读 / NAL 警告通常会被 mpv 自行恢复，不能立即重建播放器。
         if (!onlyPlayAudio.value &&
-            (message.contains('stream ends prematurely') ||
-                message.contains('seek failed') ||
-                message.contains('invalid nal unit') ||
-                message.contains('missing picture in access unit'))) {
-          _playbackRecovery.requestRecovery();
+            _playbackRecovery.reportMediaError(log.text)) {
+          Utils.reportError(
+            'playbackRecovery triggered by repeated HTTP EOF without byte '
+            'progress (pos=${player.state.position.inMilliseconds}ms)',
+          );
         }
         if (log.level == 'error' || log.level == 'fatal') {
           if (kDebugMode) {
@@ -2371,14 +2372,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       })),
       stream.error.listen((String event) {
-        final message = event.toLowerCase();
-        if (!onlyPlayAudio.value &&
-            (message.contains('stream ends prematurely') ||
-                message.contains('seek failed') ||
-                message.contains('invalid nal unit') ||
-                message.contains('missing picture in access unit'))) {
-          _playbackRecovery.requestRecovery();
-        }
         if (dataSource is FileSource &&
             event.startsWith("Failed to open file")) {
           return;
