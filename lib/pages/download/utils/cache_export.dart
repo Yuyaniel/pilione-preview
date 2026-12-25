@@ -1,10 +1,26 @@
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 const _exportDialogTag = 'download-export';
+
+/// 导出成功后清掉该条目的离线缓存，只保留下载目录里的完整 MP4。
+Future<bool> _cleanupExportedCache(BiliDownloadEntryInfo entry) async {
+  try {
+    await Get.find<DownloadService>().deleteDownload(
+      entry: entry,
+      removeList: true,
+      refresh: true,
+      downloadNext: false,
+    );
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// 导出单个条目，带进度弹窗。
 Future<void> exportDownloadEntry(BiliDownloadEntryInfo entry) async {
@@ -16,7 +32,10 @@ Future<void> exportDownloadEntry(BiliDownloadEntryInfo entry) async {
     final dest = await DownloadService.exportEntry(entry, (progress) {
       _ExportDialog.progressNotifier.value = progress;
     });
-    SmartDialog.showToast('已导出到 $dest');
+    final cleaned = await _cleanupExportedCache(entry);
+    SmartDialog.showToast(
+      cleaned ? '已导出到 $dest，已清理缓存' : '已导出到 $dest，但清理缓存失败',
+    );
   } catch (e) {
     SmartDialog.showToast('导出失败: $e');
   } finally {
@@ -43,6 +62,7 @@ Future<void> exportDownloadEntries(
       await DownloadService.exportEntry(entry, (progress) {
         _ExportDialog.progressNotifier.value = progress;
       });
+      await _cleanupExportedCache(entry);
     } catch (_) {
       // 保持现有批量导出行为，单个失败时继续后续任务。
     } finally {

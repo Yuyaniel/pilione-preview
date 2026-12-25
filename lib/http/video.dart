@@ -269,14 +269,18 @@ abstract final class VideoHttp {
     bool voiceBalance = false,
     bool fallback = false,
 
-    /// 本次请求强制走远端解析（离线缓存用），不受冷却限制，只要求已配置
+    /// 本次请求强制走远端解析（离线缓存用），不受冷却限制，只要求缓存常驻解析可用
     bool forceHighQuality = false,
+
+    /// 离线缓存取流：绕过在线 playurl 缓存，也不在这里自动触发番剧远端解析，
+    /// 由缓存链路统一按「官方够不够」决定是否补档
+    bool forCache = false,
     bool bypassCache = false,
     bool allowHighQuality = true,
   }) async {
     // 起播加速：playurl 短时缓存，命中就直接复用（一次消费）
     // 强制走远端解析（离线缓存）时绕过缓存，否则会命中刚缓存下来的官方低画质流
-    final cacheKey = (Pref.enablePlayUrlCache && !forceHighQuality)
+    final cacheKey = (Pref.enablePlayUrlCache && !forceHighQuality && !forCache)
         ? PlayUrlCache.key(
             cid: cid,
             avid: avid,
@@ -343,8 +347,9 @@ abstract final class VideoHttp {
     final useHighQuality =
         allowHighQuality &&
         (forceHighQuality
-            ? HighQualityPlayback.configured
-            : HighQualityPlayback.enabled &&
+            ? HighQualityPlayback.cacheAvailable
+            : !forCache &&
+                  HighQualityPlayback.enabled &&
                   HighQualityPlayback.isUnlocked(cid));
     if (videoType == .ugc && useHighQuality) {
       final remote = await HighQualityPlayback.request(
@@ -355,6 +360,7 @@ abstract final class VideoHttp {
         qnOverride: forceHighQuality ? qn : null,
         // 离线缓存不写全局冷却：下载失败不该让接下来 30 秒的播放也解锁不了
         skipCooldown: forceHighQuality,
+        forCache: forceHighQuality,
       );
       if (remote != null) {
         if (cacheKey != null) PlayUrlCache.put(cacheKey, remote);
@@ -377,7 +383,9 @@ abstract final class VideoHttp {
       if (res.data['code'] == 0) {
         // 番剧：官方 playview 成功后，再用第三方服务替换为可播流。
         // 脚本原逻辑是「官方成功才调 bzview3」，并带上 iic（是否区域限制）。
+        // 离线缓存不在这里自动触发，由缓存链路在官方档位/时长不够时再补档。
         if (allowHighQuality &&
+            !forCache &&
             videoType == .pgc &&
             Pref.pgcPlayback &&
             HighQualityPlayback.configured &&
@@ -428,6 +436,7 @@ abstract final class VideoHttp {
                 voiceBalance: voiceBalance,
                 fallback: true,
                 bypassCache: bypassCache,
+                forCache: forCache,
                 allowHighQuality: allowHighQuality,
               );
             } else {
@@ -471,6 +480,7 @@ abstract final class VideoHttp {
           voiceBalance: voiceBalance,
           fallback: fallback,
           bypassCache: bypassCache,
+          forCache: forCache,
           allowHighQuality: allowHighQuality,
         );
       }

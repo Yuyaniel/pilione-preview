@@ -41,6 +41,32 @@ class _ParserAdapter implements HttpClientAdapter {
     if (options.path.endsWith('/api/bzusta')) {
       return _response({'code': 0, 'today': 1});
     }
+    if (options.path.endsWith('/api/bzview3')) {
+      requests++;
+      await gate?.future;
+      if (fail) return _response({'code': -1, 'message': 'unavailable'});
+      return _response({
+        'code': 0,
+        'data': {
+          'video_info': {
+            'quality': 120,
+            'timelength': duration,
+            'accept_quality': [80, 116, 120],
+            'support_formats': [
+              for (final id in [80, 116, 120])
+                {'quality': id, 'codecs': VideoDecodeFormatType.AV1.codes},
+            ],
+            'dash': {
+              'duration': duration ~/ 1000,
+              'video': [
+                for (final id in [80, 116, 120])
+                  {'id': id, 'codecs': VideoDecodeFormatType.AV1.codes.first},
+              ],
+            },
+          },
+        },
+      });
+    }
     requests++;
     await gate?.future;
     if (fail) return _response({'code': -1, 'message': 'unavailable'});
@@ -209,5 +235,51 @@ void main() {
       isNotNull,
     );
     expect(adapter.requests, 3);
+  });
+
+  test('cache parsing ignores playback mode switches', () async {
+    await GStorage.setting.put(SettingBoxKey.highQualityPlayback, false);
+    await GStorage.setting.put(SettingBoxKey.officialQualityTrial, true);
+    expect(HighQualityPlayback.configured, isFalse);
+    expect(HighQualityPlayback.cacheAvailable, isTrue);
+    expect(await HighQualityPlayback.request(cid: 1), isNull);
+    expect(adapter.requests, 0);
+    final cached = await HighQualityPlayback.request(
+      cid: 1,
+      qnOverride: 116,
+      localDurationMs: 60000,
+      skipCooldown: true,
+      forCache: true,
+    );
+    expect(cached, isNotNull);
+    expect(cached!.dash!.video!.map((e) => e.id), contains(116));
+    expect(adapter.requests, 1);
+  });
+
+  test('pgc cache ignores switches and honors selected qn target', () async {
+    await GStorage.setting.put(SettingBoxKey.highQualityPlayback, false);
+    await GStorage.setting.put(SettingBoxKey.pgcPlayback, false);
+    await GStorage.setting.put(SettingBoxKey.highQualityPlaybackQuality, 80);
+    expect(
+      await HighQualityPlayback.requestPgc(
+        epId: 1,
+        seasonId: 2,
+        cid: 3,
+        qn: 120,
+      ),
+      isNull,
+    );
+    final cached = await HighQualityPlayback.requestPgc(
+      epId: 1,
+      seasonId: 2,
+      cid: 3,
+      qn: 120,
+      localDurationMs: 60000,
+      skipCooldown: true,
+      forCache: true,
+    );
+    expect(cached, isNotNull);
+    expect(cached!.dash!.video!.map((e) => e.id), contains(120));
+    expect(adapter.requests, 1);
   });
 }

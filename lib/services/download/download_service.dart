@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory, File, FileMode, Platform;
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/grpc/dm.dart';
@@ -21,6 +21,7 @@ import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
 import 'package:PiliPlus/services/download/download_manager.dart';
+import 'package:PiliPlus/services/download/mp4_export_muxer.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
@@ -1027,6 +1028,47 @@ class DownloadService extends GetxService {
     final srcDir = Directory(entry.entryDirPath);
     if (!srcDir.existsSync()) throw '缓存目录不存在';
 
+    final qualityDir = entry.typeTag == null
+        ? srcDir
+        : Directory(path.join(entry.entryDirPath, entry.typeTag!));
+    final type1File = File(
+      path.join(qualityDir.path, PathUtils.videoNameType1),
+    );
+    final dashVideoFile = File(
+      path.join(qualityDir.path, PathUtils.videoNameType2),
+    );
+    final dashAudioFile = File(
+      path.join(qualityDir.path, PathUtils.audioNameType2),
+    );
+
+    final bool useType1;
+    if (entry.mediaType == 1 && type1File.existsSync()) {
+      useType1 = true;
+    } else if (dashVideoFile.existsSync()) {
+      useType1 = false;
+    } else if (type1File.existsSync()) {
+      useType1 = true;
+    } else {
+      throw '未找到缓存视频文件';
+    }
+
+    final videoFile = useType1 ? type1File : dashVideoFile;
+    if (videoFile.lengthSync() <= 0) throw '视频缓存为空，缓存可能不完整';
+
+    final File? audioFile;
+    if (useType1) {
+      audioFile = null;
+    } else if (dashAudioFile.existsSync()) {
+      if (dashAudioFile.lengthSync() <= 0) {
+        throw '音频缓存为空，缓存可能不完整';
+      }
+      audioFile = dashAudioFile;
+    } else if (entry.hasDashAudio) {
+      throw '缺少音频缓存，缓存可能不完整';
+    } else {
+      audioFile = null;
+    }
+
     final baseDir = Directory(_exportBasePath);
     if (!baseDir.existsSync()) await baseDir.create(recursive: true);
 
@@ -1036,72 +1078,66 @@ class DownloadService extends GetxService {
     final dirName = _sanitizeDirName(entry.title, entry.avid);
     final subDirName = path.basename(entry.entryDirPath);
     final destDir = Directory(path.join(_exportBasePath, dirName, subDirName));
-    final destPath = destDir.path;
+    if (!destDir.existsSync()) await destDir.create(recursive: true);
+    final destFile = File(
+      path.join(destDir.path, _exportFileName(entry)),
+    );
 
-    if (destDir.existsSync() && !await _dirHasDifference(srcDir, destDir)) {
-      return destPath;
+    if (destFile.existsSync() && destFile.lengthSync() > 0) {
+      final exportedAt = destFile.lastModifiedSync();
+      final sourceChanged =
+          videoFile.lastModifiedSync().isAfter(exportedAt) ||
+          (audioFile != null &&
+              audioFile.lastModifiedSync().isAfter(exportedAt));
+      if (!sourceChanged) {
+        onProgress?.call(1);
+        return destFile.path;
+      }
     }
 
-    final totalSize = await _dirSize(srcDir);
-    int copiedSize = 0;
+    if (useType1) {
+      await _copyFileWithProgress(videoFile, destFile, onProgress);
+    } else if (Platform.isAndroid) {
+      await Mp4ExportMuxer.mux(
+        videoPath: videoFile.path,
+        audioPath: audioFile?.path,
+        outputPath: destFile.path,
+        onProgress: onProgress,
+      );
+    } else {
+      throw '当前平台暂不支持合成 MP4 导出';
+    }
 
-    await _copyDir(srcDir, destDir, (fileCopied) {
-      copiedSize += fileCopied;
-      if (totalSize > 0) onProgress?.call(copiedSize / totalSize);
-    });
-
-    return destPath;
+    return destFile.path;
   }
 
-  static Future<void> _copyDir(
-    Directory src,
-    Directory dest,
-    void Function(int bytesCopied) onProgress,
+  static Future<void> _copyFileWithProgress(
+    File src,
+    File dest,
+    ValueChanged<double>? onProgress,
   ) async {
-    if (!dest.existsSync()) await dest.create(recursive: true);
-    await for (final entity in src.list()) {
-      if (entity is File) {
-        final target = File(path.join(dest.path, path.basename(entity.path)));
-        if (!target.existsSync() ||
-            target.lengthSync() != entity.lengthSync()) {
-          await entity.copy(target.path);
+    final temp = File('${dest.path}.tmp');
+    if (temp.existsSync()) temp.deleteSync();
+    final total = src.lengthSync();
+    var copied = 0;
+    try {
+      final raf = temp.openSync(mode: FileMode.write);
+      try {
+        await for (final chunk in src.openRead()) {
+          raf.writeFromSync(chunk);
+          copied += chunk.length;
+          if (total > 0) onProgress?.call((copied / total).clamp(0, 1));
         }
-        onProgress(entity.lengthSync());
-      } else if (entity is Directory) {
-        await _copyDir(
-          entity,
-          Directory(path.join(dest.path, path.basename(entity.path))),
-          onProgress,
-        );
+        raf.flushSync();
+      } finally {
+        raf.closeSync();
       }
+      if (dest.existsSync()) dest.deleteSync();
+      await temp.rename(dest.path);
+    } catch (_) {
+      if (temp.existsSync()) temp.deleteSync();
+      rethrow;
     }
-  }
-
-  static Future<int> _dirSize(Directory dir) async {
-    int size = 0;
-    await for (final entity in dir.list(recursive: true)) {
-      if (entity is File) size += await entity.length();
-    }
-    return size;
-  }
-
-  static Future<bool> _dirHasDifference(
-    Directory src,
-    Directory dest,
-  ) async {
-    await for (final entity in src.list(recursive: true)) {
-      if (entity is! File) continue;
-      final relPath = path.relative(entity.path, from: src.path);
-      final target = File(path.join(dest.path, relPath));
-      if (!target.existsSync()) return true;
-      final diff = (await entity.length()) - (await target.length());
-      if (diff.abs() > 1024) return true;
-      if (diff == 0) continue;
-      if (target.lastModifiedSync().isBefore(entity.lastModifiedSync())) {
-        return true;
-      }
-    }
-    return false;
   }
 
   static String _sanitizeDirName(String title, int avid) {
@@ -1110,6 +1146,37 @@ class DownloadService extends GetxService {
         .replaceAll(RegExp(r'_+'), '_')
         .trim();
     return '${clean.isEmpty ? 'video' : clean}_$avid';
+  }
+
+  static String _exportFileName(BiliDownloadEntryInfo entry) {
+    final title = entry.title.trim();
+    final name = title.isNotEmpty ? title : entry.showTitle.trim();
+    return '${_sanitizeFileName(name)}.mp4';
+  }
+
+  static String _sanitizeFileName(String title) {
+    final clean = title
+        .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .trim();
+    final source = clean.isEmpty ? 'video' : clean;
+    final buffer = StringBuffer();
+    var bytes = 0;
+    for (final rune in source.runes) {
+      final char = String.fromCharCode(rune);
+      final charBytes = rune <= 0x7F
+          ? 1
+          : rune <= 0x7FF
+          ? 2
+          : rune <= 0xFFFF
+          ? 3
+          : 4;
+      if (bytes + charBytes > 180) break;
+      buffer.write(char);
+      bytes += charBytes;
+    }
+    final result = buffer.toString().trim();
+    return result.isEmpty ? 'video' : result;
   }
 }
 

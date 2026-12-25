@@ -28,7 +28,8 @@ List<SettingsModel> get labSettings => [
   ),
   const SwitchModel(
     title: '第三方高画质解析（实验性）',
-    subtitle: '使用已配置的解析服务器，与官方画质试用互斥；两项均关闭时使用官方普通播放',
+    subtitle:
+        '使用已配置的解析服务器，与官方画质试用互斥；两项均关闭时在线播放使用官方普通画质。离线缓存选择高画质档位时仍会使用解析服务，不受此开关影响',
     leading: Icon(Icons.hdr_plus_outlined),
     setKey: SettingBoxKey.highQualityPlayback,
     defaultVal: false,
@@ -36,7 +37,8 @@ List<SettingsModel> get labSettings => [
   ),
   const SwitchModel(
     title: '番剧解析（实验性）',
-    subtitle: '第三方高画质解析开启时，番剧/课程也走第三方服务；仅对非 DRM 内容有效，失败回退官方接口',
+    subtitle:
+        '第三方高画质解析开启时，番剧/课程在线播放也走第三方服务；仅对非 DRM 内容有效，失败回退官方接口。离线缓存番剧高画质档位不受此开关影响',
     leading: Icon(Icons.movie_filter_outlined),
     setKey: SettingBoxKey.pgcPlayback,
     defaultVal: false,
@@ -47,6 +49,43 @@ List<SettingsModel> get labSettings => [
     leading: Icon(Icons.cached_outlined),
     setKey: SettingBoxKey.enablePlayUrlCache,
     defaultVal: true,
+  ),
+  NormalModel(
+    title: '高画质服务地址',
+    leading: const Icon(Icons.dns_outlined),
+    getSubtitle: () => Pref.highQualityPlaybackServer.isEmpty
+        ? '未配置，留空表示不启用（离线缓存高画质档位也会使用该服务）'
+        : '当前使用：${Pref.highQualityPlaybackServer}（在线解析与离线缓存高画质共用）',
+    onTap: _showHighQualityServerDialog,
+  ),
+  NormalModel(
+    title: '今日剩余解析次数',
+    leading: const Icon(Icons.toll_outlined),
+    reactive: true,
+    getTrailing: (theme) => Icon(
+      Icons.refresh,
+      size: 20,
+      color: theme.colorScheme.primary,
+    ),
+    getSubtitle: () {
+      final left = HighQualityPlayback.remainingCount;
+      final value = left < 0 ? '尚未获取' : '$left/100';
+      return '$value\n投币可以重置解析次数，点击可刷新';
+    },
+    onTap: (context, _) async {
+      // 查询最坏要等连接超时，给一个轻量反馈
+      SmartDialog.showLoading(
+        usePenetrate: true,
+        maskColor: Colors.transparent,
+        displayTime: const Duration(seconds: 6),
+      );
+      final left = await HighQualityPlayback.refreshRemaining();
+      await SmartDialog.dismiss(status: SmartStatus.loading);
+      if (!context.mounted) return;
+      SmartDialog.showToast(
+        left == null ? '剩余次数获取失败' : '今日剩余解析次数 $left 次',
+      );
+    },
   ),
   if (Pref.highQualityPlayback) ...[
     NormalModel(
@@ -81,14 +120,6 @@ List<SettingsModel> get labSettings => [
       onTap: _showParseDelayDialog,
     ),
     NormalModel(
-      title: '高画质服务地址',
-      leading: const Icon(Icons.dns_outlined),
-      getSubtitle: () => Pref.highQualityPlaybackServer.isEmpty
-          ? '未配置，留空表示不启用'
-          : '当前使用：${Pref.highQualityPlaybackServer}',
-      onTap: _showHighQualityServerDialog,
-    ),
-    NormalModel(
       title: '高画质目标画质',
       leading: const Icon(Icons.high_quality_outlined),
       getSubtitle: () {
@@ -100,7 +131,7 @@ List<SettingsModel> get labSettings => [
             break;
           }
         }
-        return '当前上限：$desc（不高于该画质）';
+        return '当前上限：$desc（不高于该画质，仅在线播放；离线缓存按下载面板所选档位）';
       },
       onTap: _showHighQualityQualityDialog,
     ),
@@ -121,35 +152,6 @@ List<SettingsModel> get labSettings => [
       // 这里不能开 reactive：describeAccount 只读 Pref 的普通字段，一个 Rx 都不读，
       // 而 Obx 在回调里读不到任何 observable 时会直接抛异常，release 下整行变成错误占位
       getSubtitle: HighQualityPlayback.describeAccount,
-    ),
-    NormalModel(
-      title: '今日剩余解析次数',
-      leading: const Icon(Icons.toll_outlined),
-      reactive: true,
-      getTrailing: (theme) => Icon(
-        Icons.refresh,
-        size: 20,
-        color: theme.colorScheme.primary,
-      ),
-      getSubtitle: () {
-        final left = HighQualityPlayback.remainingCount;
-        final value = left < 0 ? '尚未获取' : '$left/100';
-        return '$value\n投币可以重置解析次数，点击可刷新';
-      },
-      onTap: (context, _) async {
-        // 查询最坏要等连接超时，给一个轻量反馈
-        SmartDialog.showLoading(
-          usePenetrate: true,
-          maskColor: Colors.transparent,
-          displayTime: const Duration(seconds: 6),
-        );
-        final left = await HighQualityPlayback.refreshRemaining();
-        await SmartDialog.dismiss(status: SmartStatus.loading);
-        if (!context.mounted) return;
-        SmartDialog.showToast(
-          left == null ? '剩余次数获取失败' : '今日剩余解析次数 $left 次',
-        );
-      },
     ),
     NormalModel(
       title: '查看最近一次远端请求',
@@ -317,6 +319,7 @@ Future<void> _showHighQualityServerDialog(
           const SizedBox(height: 12),
           const Text(
             '必须以 http:// 开头，留空表示不启用。'
+            '在线播放与离线缓存高画质档位都会使用该地址；'
             '登录凭证（SESSDATA 等）会明文发送到该地址，'
             '请只填写自己信任或自建的服务。',
             style: TextStyle(fontSize: 12),

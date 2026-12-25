@@ -8,11 +8,15 @@ import android.os.Bundle
 import android.view.WindowManager.LayoutParams
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AudioServiceActivity() {
     private lateinit var methodChannel: MethodChannel
     private lateinit var shareChannel: MethodChannel
+    private lateinit var exportChannel: MethodChannel
+    private val exportBusy = AtomicBoolean(false)
 
     // 冷启动时 Dart 侧的 handler 尚未注册，先把分享文本缓存下来，等 Dart 主动来取
     private var pendingShareText: String? = null
@@ -33,6 +37,14 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        exportChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "Pilione/download_export")
+        exportChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "muxMp4" -> handleMuxMp4(call, result)
+                else -> result.notImplemented()
+            }
+        }
+
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "Pilione/share")
         shareChannel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -46,6 +58,43 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun handleMuxMp4(call: MethodCall, result: MethodChannel.Result) {
+        val videoPath = call.argument<String>("videoPath")
+        val audioPath = call.argument<String>("audioPath")
+        val outputPath = call.argument<String>("outputPath")
+        if (videoPath.isNullOrBlank() || outputPath.isNullOrBlank()) {
+            result.error("INVALID_ARGS", "缺少输入或输出路径", null)
+            return
+        }
+        if (!exportBusy.compareAndSet(false, true)) {
+            result.error("MUX_BUSY", "正在合成其他视频，请稍后再试", null)
+            return
+        }
+        Thread {
+            try {
+                var lastPercent = -1
+                Mp4Muxer.mux(videoPath, audioPath, outputPath) { progress ->
+                    val percent = (progress * 100).toInt().coerceIn(0, 100)
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        runOnUiThread {
+                            if (::exportChannel.isInitialized) {
+                                exportChannel.invokeMethod("onMuxProgress", percent / 100.0)
+                            }
+                        }
+                    }
+                }
+                runOnUiThread { result.success(outputPath) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("MUX_FAILED", e.message ?: "合成 MP4 失败", null)
+                }
+            } finally {
+                exportBusy.set(false)
+            }
+        }.start()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

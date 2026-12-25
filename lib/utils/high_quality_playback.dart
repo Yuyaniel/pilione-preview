@@ -169,9 +169,19 @@ abstract final class HighQualityPlayback {
   /// 解锁失败时撤销标记，避免同一视频每次起播都重试一次远端
   static void clearUnlock() => _unlockedCid = null;
 
-  /// 功能已开启且服务地址已配置（不包含冷却判断）
+  /// 在线播放高画质的总开关：功能已开启且服务地址已配置（不包含冷却判断）
   static bool get configured =>
       Pref.highQualityPlayback && Pref.highQualityPlaybackServer.isNotEmpty;
+
+  /// 解析服务本身已配置且地址合法（不包含在线播放开关与冷却）
+  static bool get serverAvailable {
+    final server = Pref.highQualityPlaybackServer.trim();
+    return server.isNotEmpty && isValidServer(server);
+  }
+
+  /// 离线缓存常驻解析是否可用：只看服务地址与视频账号登录状态，
+  /// 不受「第三方高画质解析」/「官方画质试用」等在线播放模式开关影响。
+  static bool get cacheAvailable => serverAvailable && Accounts.video.isLogin;
 
   static bool get enabled => configured && !_inCooldown;
 
@@ -388,8 +398,11 @@ abstract final class HighQualityPlayback {
     /// 离线缓存是一次性主动操作，失败了也不该连坐播放页：否则下载时解析服务
     /// 挂一次，接下来 30 秒内正常看视频也解锁不了高画质。
     bool skipCooldown = false,
+
+    /// 离线缓存常驻解析：不看在线播放总开关与画质试用模式，只要服务可用即可。
+    bool forCache = false,
   }) async {
-    if (!configured) return null;
+    if (!forCache && !configured) return null;
     final server = Pref.highQualityPlaybackServer.trim();
     final account = Accounts.video;
     final targetQn = qnOverride ?? Pref.highQualityPlaybackQuality;
@@ -439,7 +452,7 @@ abstract final class HighQualityPlayback {
           skipCooldown: skipCooldown,
         ),
       );
-      if (json == null || !configured) return null;
+      if (json == null || (!forCache && !configured)) return null;
       // 每个调用方独立建模，merge / 裁剪画质不会污染其他调用方或缓存。
       final result = PlayUrlModel.fromJson(
         jsonDecode(json) as Map<String, dynamic>,
@@ -601,9 +614,16 @@ abstract final class HighQualityPlayback {
     required int seasonId,
     required int cid,
     int? qn,
+    int? localDurationMs,
     bool iic = false,
+
+    /// 离线缓存常驻解析：不受在线播放开关/番剧解析开关限制。
+    bool forCache = false,
+
+    /// 失败时不写入全局冷却。
+    bool skipCooldown = false,
   }) async {
-    if (!Pref.pgcPlayback || !configured) return null;
+    if (!forCache && (!Pref.pgcPlayback || !configured)) return null;
     if (epId <= 0 || cid <= 0) {
       lastStatus = '未启用：缺少 ep_id 或 cid';
       return null;
@@ -627,6 +647,7 @@ abstract final class HighQualityPlayback {
     lastTotalMs = null;
 
     try {
+      final targetQn = qn ?? Pref.highQualityPlaybackQuality;
       // 按浏览器真实请求补全参数：playview 必须带 wbi 签名（w_rid/wts），
       // 否则服务端会直接返回 code=2 参数错误。
       final query = await WbiSign.makSign({
@@ -635,7 +656,7 @@ abstract final class HighQualityPlayback {
         'from_client': 'BROWSER',
         'ep_id': epId,
         'season_id': seasonId,
-        'qn': _ogvQn(qn ?? Pref.highQualityPlaybackQuality),
+        'qn': _ogvQn(targetQn),
         'fnver': 0,
         'fnval': 4048,
         'drm_tech_type': 2,
@@ -705,20 +726,20 @@ abstract final class HighQualityPlayback {
       final body = jsonDecode(raw);
       if (body is! Map) {
         lastStatus = '失败：响应不是 JSON 对象';
-        _enterCooldown();
+        if (!skipCooldown) _enterCooldown();
         return null;
       }
       if (body['code'] != 0) {
         lastStatus =
             '失败：服务端返回 code=${body['code']}'
             '${body['message'] == null ? '' : '，${body['message']}'}';
-        _enterCooldown();
+        if (!skipCooldown) _enterCooldown();
         return null;
       }
       final data = body['data'];
       if (data is! Map) {
         lastStatus = '失败：响应缺少 data';
-        _enterCooldown();
+        if (!skipCooldown) _enterCooldown();
         return null;
       }
 
@@ -736,11 +757,19 @@ abstract final class HighQualityPlayback {
           playUrl.durl?.isNotEmpty == true;
       if (!hasVideo) {
         lastStatus = '失败：响应里没有可用视频流（可能是 DRM 或权限不足）';
-        _enterCooldown();
+        if (!skipCooldown) _enterCooldown();
         return null;
       }
 
-      trimToQualityCap(playUrl, Pref.highQualityPlaybackQuality);
+      trimToQualityCap(playUrl, targetQn);
+      if (localDurationMs != null &&
+          localDurationMs > 0 &&
+          (playUrl.timeLength ?? 0) > 0 &&
+          playUrl.timeLength! < localDurationMs - _shortStreamTolerance) {
+        lastStatus =
+            '已忽略：远端流 ${playUrl.timeLength! ~/ 1000}s 短于本地 ${localDurationMs ~/ 1000}s，疑似试看片段';
+        return null;
+      }
       if (playUrl.dash?.video?.isNotEmpty == true) {
         final codes = playUrl.acceptQuality ?? const <int>[];
         final highest = codes.isEmpty
@@ -766,7 +795,7 @@ abstract final class HighQualityPlayback {
         unawaited(_persistRecord(_cacheKeyResponse, lastResponse!, gen: gen));
       }
       lastStatus = '失败：${friendlyError(e)}';
-      _enterCooldown(networkError: _isNetworkError(e));
+      if (!skipCooldown) _enterCooldown(networkError: _isNetworkError(e));
       return null;
     }
   }
@@ -857,11 +886,13 @@ abstract final class HighQualityPlayback {
   /// 去掉 playview 响应里的 need_login / need_vip 标记。
   /// 开发者脚本用字符串替换实现，这里在解析后的 Map 上做同样的事。
   static void _stripGates(Map data) {
-    data.remove('need_login');
-    data.remove('need_vip');
+    data
+      ..remove('need_login')
+      ..remove('need_vip');
     if (data['video_info'] case final Map info) {
-      info.remove('need_login');
-      info.remove('need_vip');
+      info
+        ..remove('need_login')
+        ..remove('need_vip');
     }
   }
 
@@ -875,7 +906,7 @@ abstract final class HighQualityPlayback {
   /// 查询今日剩余解析次数（100 - today）。
   /// 失败返回 null 并保留上一次的值，不打扰用户；并发调用共享同一次请求。
   static Future<int?> refreshRemaining() {
-    if (!configured) return Future.value(null);
+    if (!serverAvailable) return Future.value(null);
     final pending = _quotaFuture;
     if (pending != null) return pending;
     return _quotaFuture = _doRefreshRemaining().whenComplete(() {

@@ -17,20 +17,89 @@ import 'package:collection/collection.dart';
 abstract final class DownloadHttp {
   static const String referer = "https://www.bilibili.com/";
   static const String userAgent = "Bilibili Freedoooooom/MarkII";
+  static const int _shortStreamTolerance = 5000;
 
   /// 取返回流里实际能拿到的最高档位；失败或无流时返回 0。
   ///
   /// 官方接口在权限不足时会静默降档（例如非大会员请求 116 只给 80），
   /// 必须自己比对，否则会把降档后的流当成目标画质存下来。
-  static int _bestQuality(LoadingState<PlayUrlModel> res) {
-    if (res case Success(:final response)) {
-      final videos = response.dash?.video;
-      if (videos != null && videos.isNotEmpty) {
-        return videos.map((item) => item.id).reduce((a, b) => a > b ? a : b);
-      }
-      return response.quality ?? 0;
+  static int _bestQualityOf(PlayUrlModel? model) {
+    if (model == null) return 0;
+    final videos = model.dash?.video;
+    if (videos != null && videos.isNotEmpty) {
+      return videos.map((item) => item.id).reduce((a, b) => a > b ? a : b);
     }
-    return 0;
+    return model.quality ?? 0;
+  }
+
+  static bool _isShortStream(PlayUrlModel? model, int totalTimeMilli) {
+    if (model == null || totalTimeMilli <= 0) return false;
+    final timeLength = model.timeLength ?? 0;
+    if (timeLength > 0 && timeLength < totalTimeMilli - _shortStreamTolerance) {
+      return true;
+    }
+    // 有些番剧响应 timelength 仍是完整时长，但 dash.duration 只有试看片段
+    final dashDuration = (model.dash?.duration ?? 0) * 1000;
+    return dashDuration > 0 &&
+        dashDuration < totalTimeMilli - _shortStreamTolerance;
+  }
+
+  /// 远端结果是否比官方结果更值得用来缓存：
+  /// 档位更高，或档位相同但官方只是短试看、远端是完整流。
+  static bool _preferRemote({
+    required LoadingState<PlayUrlModel> remote,
+    required LoadingState<PlayUrlModel> official,
+    required int totalTimeMilli,
+  }) {
+    if (remote is! Success<PlayUrlModel>) return false;
+    final remoteModel = remote.response;
+    if (_isShortStream(remoteModel, totalTimeMilli)) return false;
+    final remoteBest = _bestQualityOf(remoteModel);
+    if (remoteBest <= 0) return false;
+    final officialModel = official is Success<PlayUrlModel>
+        ? official.response
+        : null;
+    final officialBest = _bestQualityOf(officialModel);
+    if (remoteBest != officialBest) return remoteBest > officialBest;
+    return _isShortStream(officialModel, totalTimeMilli);
+  }
+
+  static Future<LoadingState<PlayUrlModel>> _fetchRemote({
+    required BiliDownloadEntryInfo entry,
+    required EpInfo? ep,
+    required VideoType videoType,
+    required int target,
+  }) async {
+    final totalTimeMilli = entry.totalTimeMilli;
+    final localDurationMs = totalTimeMilli > 0 ? totalTimeMilli : null;
+    final PlayUrlModel? remote;
+    if (videoType == VideoType.ugc) {
+      remote = await HighQualityPlayback.request(
+        avid: entry.avid,
+        bvid: entry.bvid,
+        cid: entry.cid,
+        localDurationMs: localDurationMs,
+        qnOverride: target,
+        skipCooldown: true,
+        forCache: true,
+      );
+    } else if (videoType == VideoType.pgc) {
+      remote = await HighQualityPlayback.requestPgc(
+        epId: ep?.episodeId ?? 0,
+        seasonId: int.tryParse(entry.seasonId ?? '') ?? 0,
+        cid: entry.cid,
+        qn: target,
+        localDurationMs: localDurationMs,
+        forCache: true,
+        skipCooldown: true,
+      );
+    } else {
+      remote = null;
+    }
+    if (remote == null) {
+      return Error(HighQualityPlayback.lastStatus ?? '远端解析失败');
+    }
+    return Success(remote);
   }
 
   static Future<DownloadVideoUrlResult> getVideoUrl({
@@ -46,7 +115,7 @@ abstract final class DownloadHttp {
       _ => VideoType.ugc,
     };
 
-    Future<LoadingState<PlayUrlModel>> fetch({bool forceHighQuality = false}) {
+    Future<LoadingState<PlayUrlModel>> fetch() {
       return VideoHttp.videoUrl(
         avid: entry.avid,
         bvid: entry.bvid,
@@ -57,7 +126,9 @@ abstract final class DownloadHttp {
         // 本地时长（毫秒），供远端解析识别「试看片段」
         duration: entry.totalTimeMilli > 0 ? entry.totalTimeMilli : null,
         tryLook: !isLogin && Pref.p1080,
-        forceHighQuality: forceHighQuality,
+        // 离线缓存统一由下方逻辑补档；这里不自动触发在线番剧解析，
+        // 也不依赖当前处于官方普通 / 官方试用 / 第三方解析哪种播放模式。
+        forCache: true,
         videoType: videoType,
         // 离线缓存沿用「按账号音量」解析，避免下载流与在线播放响度不一致
         voiceBalance: true,
@@ -66,15 +137,31 @@ abstract final class DownloadHttp {
 
     var res = await fetch();
 
-    // 官方流拿不到用户选的档位时（非大会员 / 大会员也够不到的 8K、HDR 等），
-    // 若配置了解析服务，再走一次远端解析。只在真的不够时才请求，不白扣次数。
+    // 官方流拿不到用户选的档位，或只给试看片段时，若解析服务可用就再补一次远端解析。
+    // 只看服务地址 + 登录，不再看「第三方高画质解析」等在线播放模式开关；
+    // 官方能满足（档位够且不是短流）时不请求，不白扣次数。
     final target = entry.preferedVideoQuality;
-    if (_bestQuality(res) < target &&
-        videoType == VideoType.ugc &&
-        HighQualityPlayback.configured) {
-      final remote = await fetch(forceHighQuality: true);
-      if (_bestQuality(remote) > _bestQuality(res)) {
-        res = remote;
+    final totalTimeMilli = entry.totalTimeMilli;
+    if (res case Success(:final response)) {
+      final officialInsufficient =
+          _bestQualityOf(response) < target ||
+          _isShortStream(response, totalTimeMilli);
+      if (officialInsufficient &&
+          (videoType == VideoType.ugc || videoType == VideoType.pgc) &&
+          HighQualityPlayback.cacheAvailable) {
+        final remote = await _fetchRemote(
+          entry: entry,
+          ep: ep ?? entry.ep,
+          videoType: videoType,
+          target: target,
+        );
+        if (_preferRemote(
+          remote: remote,
+          official: res,
+          totalTimeMilli: totalTimeMilli,
+        )) {
+          res = remote;
+        }
       }
     }
     if (res case Success(:final response)) {
