@@ -382,6 +382,283 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'video frame freeze while position advances recovers and re-proves probe',
+    (tester) async {
+      final session = _FrameSession();
+      try {
+        // 前 4 秒时间戳正常推进，探针已被证明有效。
+        await session.step(tester, 4);
+        expect(session.reasons, isEmpty);
+
+        // 音频/进度继续走，视频帧时间戳不动：第 5 秒触发一次恢复。
+        await session.step(tester, 5, advanceFrame: false);
+        expect(session.attempts, [1]);
+        expect(session.reasons, ['video_frame_stall']);
+        expect(session.recovery.lastTriggerReason, 'video_frame_stall');
+
+        // 恢复后画面依然完全不出新帧时，不重复靠帧时间戳连续重载，
+        // 必须重新观察到帧时间戳推进后才重新武装（位置停滞逻辑另管）。
+        await session.step(tester, 12, advanceFrame: false);
+        expect(session.attempts, [1]);
+
+        // 新画面短暂恢复推进后再次冻结，冷却结束后继续走预算内恢复。
+        await session.step(tester, 3);
+        await session.step(tester, 12, advanceFrame: false);
+        expect(session.attempts, [1, 2]);
+        expect(session.reasons, ['video_frame_stall', 'video_frame_stall']);
+      } finally {
+        session.recovery.stop();
+      }
+    },
+  );
+
+  testWidgets('self-recovering video frames cancel the stall timer', (
+    tester,
+  ) async {
+    final session = _FrameSession();
+    try {
+      await session.step(tester, 4);
+      await session.step(tester, 4, advanceFrame: false);
+      expect(session.attempts, isEmpty);
+      // 自行出帧 1 秒：冻结计时立即清零。
+      await session.step(tester, 1);
+      await session.step(tester, 4, advanceFrame: false);
+      expect(session.attempts, isEmpty);
+      // 持续第 5 秒才触发，不会把前一段 4 秒累加进来。
+      await session.step(tester, 1, advanceFrame: false);
+      expect(session.attempts, [1]);
+      expect(session.reasons, ['video_frame_stall']);
+    } finally {
+      session.recovery.stop();
+    }
+  });
+
+  testWidgets(
+    'constant-from-start, null or throwing frame samples never trigger recovery',
+    (tester) async {
+      final constantTs = _FrameSession();
+      try {
+        await constantTs.step(tester, 60, advanceFrame: false);
+        expect(constantTs.attempts, isEmpty);
+        expect(constantTs.exhaustedCount, 0);
+      } finally {
+        constantTs.recovery.stop();
+      }
+
+      final nullTs = _FrameSession()..samplerOverride = () async => null;
+      try {
+        await nullTs.step(tester, 30);
+        expect(nullTs.attempts, isEmpty);
+      } finally {
+        nullTs.recovery.stop();
+      }
+
+      final throwingTs = _FrameSession()
+        ..samplerOverride = () async => throw StateError('channel failed');
+      try {
+        await throwingTs.step(tester, 30);
+        expect(throwingTs.attempts, isEmpty);
+      } finally {
+        throwingTs.recovery.stop();
+      }
+    },
+  );
+
+  testWidgets(
+    'non-visible / audio-only / buffering / paused reset frame stall',
+    (
+      tester,
+    ) async {
+      final session = _FrameSession();
+      try {
+        await session.step(tester, 4);
+        await session.step(tester, 3, advanceFrame: false);
+
+        // 退后台/被遮挡/只听：冻结计时清空，期间不触发恢复。
+        session.videoOutputExpected = false;
+        await session.step(tester, 15, advanceFrame: false);
+        expect(session.attempts, isEmpty);
+
+        // 回到前台后若画面仍不动，需先看到新帧推进证明恢复出画，不会立刻补刀重载。
+        session.videoOutputExpected = true;
+        await session.step(tester, 8, advanceFrame: false);
+        expect(session.attempts, isEmpty);
+
+        // 缓冲、暂停、不可用（如拖动进度）同样不触发帧冻结恢复。
+        await session.step(tester, 2);
+        session.buffering = true;
+        await session.step(tester, 10, advanceFrame: false);
+        session
+          ..buffering = false
+          ..wantsPlayback = false;
+        await session.step(tester, 10, advanceFrame: false);
+        session
+          ..wantsPlayback = true
+          ..eligible = false;
+        await session.step(tester, 10, advanceFrame: false);
+        expect(session.attempts, isEmpty);
+      } finally {
+        session.recovery.stop();
+      }
+    },
+  );
+
+  testWidgets(
+    'tonight 22:37 single EOF plus paired NAL logs watch and recover',
+    (
+      tester,
+    ) async {
+      final session = _FrameSession();
+      try {
+        await session.step(tester, 4);
+        // 22:37:40.804 / .807 / .856 三条原始报错：都不直接触发恢复。
+        expect(
+          session.recovery.reportMediaError(
+            'NULL: Invalid NAL unit size (19792 > 5793).',
+          ),
+          isFalse,
+        );
+        expect(
+          session.recovery.reportMediaError(
+            'NULL: missing picture in access unit with size 5797',
+          ),
+          isFalse,
+        );
+        expect(
+          session.recovery.reportMediaError(
+            eofMessage(32144043, 92677407),
+          ),
+          isFalse,
+        );
+        expect(session.attempts, isEmpty);
+
+        // 重点观察窗口内：帧时间戳停滞 4 秒即确认恢复（普通窗口为 5 秒）。
+        await session.step(tester, 3, advanceFrame: false);
+        expect(session.attempts, isEmpty);
+        await session.step(tester, 1, advanceFrame: false);
+        expect(session.attempts, [1]);
+        expect(session.reasons, ['video_frame_stall']);
+      } finally {
+        session.recovery.stop();
+      }
+    },
+  );
+
+  testWidgets('lone NAL without missing picture does not shorten threshold', (
+    tester,
+  ) async {
+    final session = _FrameSession();
+    try {
+      await session.step(tester, 4);
+      expect(
+        session.recovery.reportMediaError(
+          'NULL: Invalid NAL unit size (1 > 0)',
+        ),
+        isFalse,
+      );
+      await session.step(tester, 4, advanceFrame: false);
+      expect(session.attempts, isEmpty);
+      await session.step(tester, 1, advanceFrame: false);
+      expect(session.attempts, [1]);
+    } finally {
+      session.recovery.stop();
+    }
+  });
+
+  testWidgets(
+    'video frame stalls share the 3-attempt budget and exhausted hook',
+    (
+      tester,
+    ) async {
+      final session = _FrameSession();
+      try {
+        await session.step(tester, 4);
+        // 第 1 次：冻 5 秒后触发恢复。
+        for (var i = 0; i < 20 && session.attempts.isEmpty; i++) {
+          await session.step(tester, 1, advanceFrame: false);
+        }
+        expect(session.attempts, [1]);
+        // 第 2、3 次：每次恢复后短暂出新帧 4 秒（重新证明探针，但不清空预算），再冻到触发。
+        for (var n = 1; n <= 2; n++) {
+          await session.step(tester, 4);
+          final beforeCount = session.attempts.length;
+          for (
+            var i = 0;
+            i < 20 && session.attempts.length == beforeCount;
+            i++
+          ) {
+            await session.step(tester, 1, advanceFrame: false);
+          }
+        }
+        // 第 4 次冻结确认命中重试上限，触发 onExhausted 并停止计时器。
+        await session.step(tester, 4);
+        for (var i = 0; i < 20 && session.exhaustedCount == 0; i++) {
+          await session.step(tester, 1, advanceFrame: false);
+        }
+        expect(session.attempts, [1, 2, 3]);
+        expect(session.exhaustedCount, 1);
+        expect(session.recovery.isRunning, isFalse);
+      } finally {
+        session.recovery.stop();
+      }
+    },
+  );
+}
+
+class _FrameSession {
+  _FrameSession() {
+    recovery = PlaybackRecovery(
+      elapsed: () => now,
+      sampleVideoFrame: () =>
+          samplerOverride?.call() ?? Future<int?>.value(frameTs),
+      snapshot: () => PlaybackRecoverySnapshot(
+        position: position,
+        eligible: eligible,
+        wantsPlayback: wantsPlayback,
+        buffering: buffering,
+        videoOutputExpected: videoOutputExpected,
+      ),
+      recover: (attempt, isCancelled) async {
+        reasons.add(recovery.lastTriggerReason);
+        attempts.add(attempt);
+        if (pending != null) await pending!.future;
+      },
+      onExhausted: () => exhaustedCount++,
+    )..start();
+  }
+
+  Duration now = Duration.zero;
+  Duration position = const Duration(seconds: 100);
+  int frameTs = 1000000;
+  bool eligible = true;
+  bool wantsPlayback = true;
+  bool buffering = false;
+  bool videoOutputExpected = true;
+  Future<int?> Function()? samplerOverride;
+  Completer<void>? pending;
+  final List<int> attempts = [];
+  final List<String> reasons = [];
+  int exhaustedCount = 0;
+  late final PlaybackRecovery recovery;
+
+  Future<void> step(
+    WidgetTester tester,
+    int seconds, {
+    bool advanceFrame = true,
+    bool advancePosition = true,
+  }) async {
+    for (var i = 0; i < seconds; i++) {
+      now += const Duration(seconds: 1);
+      if (advancePosition) position += const Duration(seconds: 1);
+      if (advanceFrame) frameTs += 33000000;
+      // 用零时长 pump 刷微任务，让 Timer.periodic 不自行抢跑，逐秒手动驱动。
+      await tester.pump();
+      recovery.tickForTest();
+      await tester.pump();
+    }
+  }
 }
 
 class _ManualSession {

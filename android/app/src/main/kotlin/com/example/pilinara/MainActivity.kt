@@ -28,6 +28,10 @@ class MainActivity : AudioServiceActivity() {
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "Pilione")
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "videoFrameTimestamp" -> {
+                    val id = (call.arguments as? Number)?.toLong()
+                    result.success(id?.let { VideoFrameProbe.timestamp(flutterEngine, it) })
+                }
                 // 横屏适配下尊重系统“自动旋转”开关：开启时随重力翻转，关闭时保持当前方向
                 "setFullSensorOrientation" -> {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER

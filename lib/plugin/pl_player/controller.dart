@@ -68,7 +68,11 @@ import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter/foundation.dart'
     show ValueNotifier, clampDouble, kDebugMode, visibleForTesting;
 import 'package:flutter/services.dart'
-    show DeviceOrientation, HapticFeedback, KeyDownEvent;
+    show
+        DeviceOrientation,
+        HapticFeedback,
+        KeyDownEvent,
+        MissingPluginException;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:get/get.dart';
@@ -120,6 +124,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   bool _playbackRequested = false;
   bool get playbackRequested => _playbackRequested;
   int _sourceGeneration = 0;
+  bool _videoFrameProbeUnsupported = false;
   late final _playbackRecovery = PlaybackRecovery(
     snapshot: () {
       final player = _videoPlayerController;
@@ -137,11 +142,55 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             !_autoAudioRestoreInProgress,
         wantsPlayback: _playbackRequested && !(player?.state.completed ?? true),
         buffering: isBuffering.value,
+        videoOutputExpected:
+            player != null && _isVideoFrameCheckApplicable(player),
       );
     },
+    sampleVideoFrame: _sampleVideoFrameTimestamp,
     recover: _recoverPlayback,
     onExhausted: () => SmartDialog.showToast('播放恢复失败，请检查网络后重试'),
   );
+
+  /// 仅当画面确实应该持续出新帧时启用纹理时间戳检测：
+  /// 排除纯音频/听视频、无视频轨、非 PiP 后台播放、非视频页遮挡等场景。
+  bool _isVideoFrameCheckApplicable(Player player) {
+    if (!Platform.isAndroid) return false;
+    if (onlyPlayAudio.value ||
+        _autoAudioState == AutoAudioOnlyState.manualAudioOnly ||
+        _autoAudioState == AutoAudioOnlyState.autoAudioOnly) {
+      return false;
+    }
+    if (player.state.track.video.id == 'no') return false;
+    final lifecycle = _lastAppLifecycleState;
+    final visibleLifecycle =
+        lifecycle == null ||
+        lifecycle == AppLifecycleState.resumed ||
+        lifecycle == AppLifecycleState.inactive ||
+        isPipMode;
+    if (!visibleLifecycle) return false;
+    // 视频页（含横屏全屏）、系统 PiP、应用内悬浮窗可见时检测；被其他页面盖住时不误判。
+    return isPipMode || _isInInAppPip || _isCurrVideoPage;
+  }
+
+  Future<int?> _sampleVideoFrameTimestamp() async {
+    if (!Platform.isAndroid || _videoFrameProbeUnsupported) return null;
+    final textureId = _videoController?.id.value;
+    if (textureId == null) return null;
+    try {
+      return await Utils.channel
+          .invokeMethod<int>('videoFrameTimestamp', textureId)
+          .timeout(
+            const Duration(milliseconds: 800),
+            onTimeout: () => null,
+          );
+    } on MissingPluginException {
+      // 原生未实现（如热重载旧原生壳）时停止采样，回退到原有恢复逻辑。
+      _videoFrameProbeUnsupported = true;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   // ── 视频输出健康采样（诊断用）──────────────────────────────
   // 正常播放零日志写入：每秒只读内存状态，连续 3 秒异常才落一条，
@@ -260,41 +309,72 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final source = dataSource;
     final sourceGeneration = _sourceGeneration;
     if (player == null || source is! NetworkSource || isCancelled()) return;
-    NetworkSource? next;
-    if (attempt == 1) {
-      next = source.nextBackup ?? source;
-    } else if (attempt == 3 && source.nextBackup != null) {
-      next = source.nextBackup;
-    } else {
-      // 刷新只获取地址，不在 Future 完成后直接操作播放器。
-      next = await source.refresh?.call().timeout(source.refreshTimeout);
-    }
-    if (next == null ||
-        isCancelled() ||
-        !_playbackRequested ||
-        !identical(player, _videoPlayerController)) {
-      return;
-    }
-    final resumeAt = player.state.position;
-    final rotate = int.tryParse(player.getProperty('video-rotate'));
-    _processing = true;
-    try {
-      dataSource = next;
-      await _createVideoController(
-        next,
-        resumeAt,
-        currentVolume.value,
-        rotate,
-        isCancelled: isCancelled,
+    final reason = _playbackRecovery.lastTriggerReason;
+    final initialFrameTs = _playbackRecovery.lastFrameTimestamp;
+    void logRecovery(String stage, [Object? error]) {
+      final cleanErr = error
+          ?.toString()
+          .replaceAll(RegExp(r'https?://[^\s,;]+'), '<url>')
+          .split('\n')
+          .first;
+      final errText = cleanErr == null ? '' : ' err=$cleanErr';
+      Utils.reportError(
+        'playbackRecovery $stage reason=$reason attempt=$attempt '
+        'posMs=${player.state.position.inMilliseconds} '
+        'frameTs=${_playbackRecovery.lastFrameTimestamp ?? initialFrameTs} '
+        'playableBufferMs=${playableBuffer.inMilliseconds}$errText',
       );
-      if (isCancelled()) return;
-      await player.setRate(playbackSpeed);
-      if (isCancelled() || !_playbackRequested) return;
-      await player.play();
-    } finally {
-      if (sourceGeneration == _sourceGeneration) {
-        _processing = false;
+    }
+
+    logRecovery('start');
+    try {
+      NetworkSource? next;
+      if (attempt == 1) {
+        next = source.nextBackup ?? source;
+      } else if (attempt == 3 && source.nextBackup != null) {
+        next = source.nextBackup;
+      } else {
+        // 刷新只获取地址，不在 Future 完成后直接操作播放器。
+        next = await source.refresh?.call().timeout(source.refreshTimeout);
       }
+      if (next == null ||
+          isCancelled() ||
+          !_playbackRequested ||
+          !identical(player, _videoPlayerController)) {
+        logRecovery('cancelled');
+        return;
+      }
+      final resumeAt = player.state.position;
+      final rotate = int.tryParse(player.getProperty('video-rotate'));
+      _processing = true;
+      try {
+        dataSource = next;
+        await _createVideoController(
+          next,
+          resumeAt,
+          currentVolume.value,
+          rotate,
+          isCancelled: isCancelled,
+        );
+        if (isCancelled()) {
+          logRecovery('cancelled');
+          return;
+        }
+        await player.setRate(playbackSpeed);
+        if (isCancelled() || !_playbackRequested) {
+          logRecovery('cancelled');
+          return;
+        }
+        await player.play();
+      } finally {
+        if (sourceGeneration == _sourceGeneration) {
+          _processing = false;
+        }
+      }
+      logRecovery('done');
+    } catch (e) {
+      logRecovery('error', e);
+      rethrow;
     }
   }
 
@@ -2352,13 +2432,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }),
       stream.log.listen(((PlayerLog log) {
         // 只在 stream.log 这一处上报媒体错误，避免与 stream.error 重复计数。
-        // 单次断流短读 / NAL 警告通常会被 mpv 自行恢复，不能立即重建播放器。
-        if (!onlyPlayAudio.value &&
-            _playbackRecovery.reportMediaError(log.text)) {
-          Utils.reportError(
-            'playbackRecovery triggered by repeated HTTP EOF without byte '
-            'progress (pos=${player.state.position.inMilliseconds}ms)',
-          );
+        // 单次断流短读 / NAL 警告不直接重载；画面冻结由帧时间戳停滞检测确认，
+        // 所有恢复动作统一在 _recoverPlayback 写 start/done/error 日志。
+        if (!onlyPlayAudio.value) {
+          _playbackRecovery.reportMediaError(log.text);
         }
         if (log.level == 'error' || log.level == 'fatal') {
           if (kDebugMode) {
